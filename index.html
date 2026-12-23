@@ -270,7 +270,15 @@
     let tickets = JSON.parse(localStorage.getItem(TICKETS_KEY) || "[]");
 
     const $ = (id) => document.getElementById(id);
-    const getSession = () => { try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null"); } catch (_) { return null; } };
+    const getSession = () => {
+      try {
+        const s = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null");
+        if (!s) return null;
+        return { ...s, role: String(s.role || "").trim().toLowerCase() };
+      } catch (_) {
+        return null;
+      }
+    };
     const escapeHtml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
     function showToast(msg) {
@@ -325,21 +333,27 @@
     }
 
     async function pullRemoteSync(notifyIfNew = false) {
-      const prevTickets = tickets.length;
-      const data = await apiPost({ action: "sync" });
-      if (!data || !data.ok) return;
-      items = data.queue || items;
-      tickets = data.tickets || tickets;
-      localStorage.setItem(META_KEY, JSON.stringify(items));
-      localStorage.setItem(TICKETS_KEY, JSON.stringify(tickets));
-      render();
+      try {
+        const prevTickets = tickets.length;
+        const data = await apiPost({ action: "sync" });
+        if (!data || !data.ok) return;
+        items = Array.isArray(data.queue) ? data.queue : items;
+        tickets = Array.isArray(data.tickets) ? data.tickets : tickets;
+        localStorage.setItem(META_KEY, JSON.stringify(items));
+        localStorage.setItem(TICKETS_KEY, JSON.stringify(tickets));
+        render();
 
-      const session = getSession();
-      if (notifyIfNew && session?.role === "developer" && tickets.length > prevTickets) {
-        const latest = tickets[0];
-        $("liveBannerText").textContent = `New QC correction: ${latest.contentName}`;
-        $("liveBanner").classList.add("show");
-        playPing();
+        const session = getSession();
+        if (notifyIfNew && session?.role === "developer" && tickets.length > prevTickets) {
+          const latest = tickets[0];
+          if (latest?.contentName) {
+            $("liveBannerText").textContent = `New QC correction: ${latest.contentName}`;
+            $("liveBanner").classList.add("show");
+            playPing();
+          }
+        }
+      } catch (err) {
+        console.error("Sync failed:", err);
       }
     }
 
@@ -371,7 +385,7 @@
       $("quotaWrap").style.display = session?.role === "qc" ? "flex" : "none";
       $("alertsBtn").style.display = session?.role === "developer" ? "inline-flex" : "none";
       if (!session) return;
-      $("sessionChip").textContent = `${session.label} • ${session.user}`;
+      $("sessionChip").textContent = `${session.label || session.role} • ${session.user}`;
       render();
       pullRemoteSync(false);
     }
@@ -381,19 +395,28 @@
       const email = $("username").value.trim().toLowerCase();
       const password = $("password").value;
 
-      const auth = await apiPost({ action: "login", email, password });
-      if (!auth || !auth.ok) {
-        $("loginError").textContent = auth?.error || "Unable to verify credentials.";
-        $("loginError").classList.add("show");
-        return;
-      }
+      try {
+        const auth = await apiPost({ action: "login", email, password });
+        if (!auth || !auth.ok) {
+          $("loginError").textContent = auth?.error || "Unable to verify credentials.";
+          $("loginError").classList.add("show");
+          return;
+        }
 
-      $("loginError").classList.remove("show");
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify({ role: auth.role, label: auth.label, user: auth.user }));
-      if (auth.role === "developer" && "Notification" in window && Notification.permission === "default") {
-        await Notification.requestPermission().catch(() => {});
+        const role = String(auth.role || "").trim().toLowerCase();
+        $("loginError").classList.remove("show");
+        sessionStorage.setItem(
+          SESSION_KEY,
+          JSON.stringify({ role, label: auth.label || role, user: auth.user })
+        );
+        if (role === "developer" && "Notification" in window && Notification.permission === "default") {
+          await Notification.requestPermission().catch(() => {});
+        }
+        applyView();
+      } catch (err) {
+        $("loginError").textContent = "Login request failed. Check Web App access.";
+        $("loginError").classList.add("show");
       }
-      applyView();
     });
 
     $("logoutBtn").addEventListener("click", () => {
@@ -410,9 +433,9 @@
         const used = Math.round(activePoolMb());
         $("quotaLabel").textContent = `${used} MB / ${CONFIG.POOL_LIMIT_MB} MB`;
         $("quotaFill").style.width = `${Math.min(100, Math.round((used / CONFIG.POOL_LIMIT_MB) * 100))}%`;
-        $("pendingCount").textContent = items.filter((x) => x.status === "pending").length;
-        $("reviewedCount").textContent = items.filter((x) => x.status === "reviewed").length;
-        const list = items.filter((x) => x.status === activeTab);
+        $("pendingCount").textContent = items.filter((x) => String(x.status).toLowerCase() === "pending").length;
+        $("reviewedCount").textContent = items.filter((x) => String(x.status).toLowerCase() === "reviewed").length;
+        const list = items.filter((x) => String(x.status).toLowerCase() === activeTab);
         $("contentList").innerHTML = list.length
           ? list.map((item) => `
               <div class="content-item" onclick="openReview('${item.id}')">
