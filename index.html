@@ -465,6 +465,8 @@
     }
 
     function buildDeveloperFeed() {
+      const session = getSession();
+      const currentUser = session?.user || "";
       const fromTickets = tickets.map((t) => ({
         ...t,
         devStatus: normalizeStatus(t.devStatus),
@@ -479,7 +481,7 @@
           queueId: it.id,
           contentName: it.name,
           fileName: it.fileName,
-          uploadedBy: it.uploadedBy || "",
+          uploadedBy: it.uploadedBy || currentUser || "Legacy Upload",
           correction: "Uploaded and waiting for QC review.",
           reviewedAt: "Pending QC",
           devStatus: "Pending QC",
@@ -637,7 +639,7 @@
               const linked = findLinkedTicket(item);
               const devState = normalizeStatus(linked?.devStatus || item.devStatus || "");
               const devReply = linked?.devReply || item.devReply || "";
-              const uploadedBy = item.uploadedBy || linked?.uploadedBy || "Unknown";
+              const uploadedBy = item.uploadedBy || linked?.uploadedBy || "Legacy Upload";
               const reviewedBy = item.reviewedBy || linked?.reviewedBy || "";
               const resolvedBy = linked?.resolvedBy || item.resolvedBy || "";
               const showDevBadge = String(item.status).toLowerCase() === "reviewed" && devState;
@@ -671,7 +673,7 @@
                   <div>
                     <div class="ticket-title">${escapeHtml(t.contentName)}</div>
                     <div class="ticket-meta">${escapeHtml(t.fileName)} &bull; ${escapeHtml(t.reviewedAt)}</div>
-                    <div class="actor-line">Uploaded by: ${escapeHtml(t.uploadedBy || "Unknown")}${t.reviewedBy ? ` &bull; QC: ${escapeHtml(t.reviewedBy)}` : ""}${t.resolvedBy ? ` &bull; Dev: ${escapeHtml(t.resolvedBy)}` : ""}</div>
+                    <div class="actor-line">Uploaded by: ${escapeHtml(t.uploadedBy || session.user)}${t.reviewedBy ? ` &bull; QC: ${escapeHtml(t.reviewedBy)}` : ""}${t.resolvedBy ? ` &bull; Dev: ${escapeHtml(t.resolvedBy)}` : ""}</div>
                   </div>
                   <span class="status-pill ${escapeHtml(t.devStatus)}">${escapeHtml(t.devStatus)}</span>
                 </div>
@@ -707,7 +709,7 @@
       if (!item) return;
       activeItemId = item.id;
       $("modalTitle").textContent = item.name;
-      $("modalMeta").textContent = `${item.fileName} • ${Number(item.sizeMb || 0).toFixed(1)} MB • Uploaded by ${item.uploadedBy || "Unknown"}`;
+      $("modalMeta").textContent = `${item.fileName} • ${Number(item.sizeMb || 0).toFixed(1)} MB • Uploaded by ${item.uploadedBy || "Legacy Upload"}`;
       $("correctionText").value = item.correction || "";
       $("speedSelect").value = "1";
 
