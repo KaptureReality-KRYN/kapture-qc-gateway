@@ -128,6 +128,7 @@
     .modal-head { padding: 16px 20px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
     .modal-body { padding: 20px; overflow-y: auto; }
     video { width: 100%; max-height: 360px; border-radius: 12px; background: #0b0f14; margin-bottom: 10px; }
+    .drive-link { display: inline-block; font-size: 0.8rem; font-weight: 600; color: var(--accent); margin-bottom: 10px; text-decoration: none; }
 
     .player-toolbar, .qc-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
     .timestamp-list { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -161,6 +162,7 @@
           <span id="quotaLabel">0 MB / 3072 MB</span>
           <div class="quota-meter"><span id="quotaFill"></span></div>
         </div>
+        <button class="btn btn-sm" id="soundToggleBtn" type="button" aria-pressed="true">SFX: On</button>
         <button class="btn" id="alertsBtn" type="button" style="display:none;">
           Alerts <span class="count-badge blue" id="unreadBadge">0</span>
         </button>
@@ -204,7 +206,7 @@
     <div class="dev-layout">
       <section class="card">
         <h2>Upload VR Content</h2>
-        <p class="card-sub">Submit content name and video file for QC.</p>
+        <p class="card-sub">Submit content name and video file for QC (3 GB FIFO Drive pool).</p>
         <form id="uploadForm">
           <div class="field">
             <label for="contentName">Content Name</label>
@@ -219,7 +221,7 @@
             <label class="dropzone" id="dropzone" for="videoFile">
               <input id="videoFile" type="file" accept="video/*" required />
               <div class="drop-title" id="fileLabel">Select or drop a VR video</div>
-              <div class="drop-hint">3 GB rolling pool</div>
+              <div class="drop-hint">3 GB rolling FIFO pool</div>
             </label>
           </div>
           <button class="btn btn-primary" id="uploadSubmitBtn" type="submit">Send to QC</button>
@@ -265,6 +267,7 @@
         <button class="btn" id="closeModal" type="button">Close</button>
       </div>
       <div class="modal-body">
+        <a id="drivePreviewLink" class="drive-link" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">Open in Google Drive</a>
         <video id="reviewVideo" controls playsinline></video>
         <div class="player-toolbar">
           <button class="btn btn-sm" type="button" id="back5Btn">-5s</button>
@@ -300,7 +303,7 @@
               </select>
             </div>
             <div>
-              <label for="correctionText">Corrections</label>
+              <label for="correctionText">Corrections (Re-open anytime to add more)</label>
               <textarea id="correctionText" rows="4" placeholder="Example: [01:14] Seam visible on left wall"></textarea>
             </div>
           </div>
@@ -322,6 +325,7 @@
     const SESSION_KEY = "kapture_auth_session_v1";
     const META_KEY = "kapture_qc_meta_v1";
     const TICKETS_KEY = "kapture_dev_tickets_v1";
+    const SFX_KEY = "kapture_sfx_enabled_v1";
     const DB_NAME = "kapture_qc_videos_db";
     const STORE_NAME = "videos";
     const channel = new BroadcastChannel("kapture_qc_channel");
@@ -333,6 +337,7 @@
     let isUploading = false;
     let isSubmittingReview = false;
     let lastSeenActionId = null;
+    let sfxEnabled = localStorage.getItem(SFX_KEY) !== "false";
     let items = dedupeById(JSON.parse(localStorage.getItem(META_KEY) || "[]"));
     let tickets = dedupeById(JSON.parse(localStorage.getItem(TICKETS_KEY) || "[]"));
 
@@ -381,20 +386,43 @@
       showToast._t = setTimeout(() => el.classList.remove("show"), 3200);
     }
 
-    function playPing() {
+    function playTone(freq = 640, duration = 0.045, type = "triangle", gainVal = 0.045) {
+      if (!sfxEnabled) return;
       try {
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.value = 740;
-        gain.gain.value = 0.06;
+        osc.type = type;
+        osc.frequency.value = freq;
+        gain.gain.value = gainVal;
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start();
-        osc.stop(ctx.currentTime + 0.16);
+        osc.stop(ctx.currentTime + duration);
       } catch (_) {}
     }
+
+    const playClick = () => playTone(620, 0.035, "triangle", 0.035);
+    const playPing = () => playTone(820, 0.16, "sine", 0.06);
+
+    function syncSfxButton() {
+      const btn = $("soundToggleBtn");
+      btn.textContent = sfxEnabled ? "SFX: On" : "SFX: Off";
+      btn.setAttribute("aria-pressed", String(sfxEnabled));
+    }
+
+    $("soundToggleBtn").addEventListener("click", () => {
+      sfxEnabled = !sfxEnabled;
+      localStorage.setItem(SFX_KEY, String(sfxEnabled));
+      syncSfxButton();
+      if (sfxEnabled) playClick();
+    });
+
+    document.addEventListener("click", (e) => {
+      if (e.target.closest("button, .content-item, .ts-chip, .tag-btn")) {
+        playClick();
+      }
+    });
 
     async function apiPost(payload) {
       if (!CONFIG.APPS_SCRIPT_URL) return null;
@@ -456,12 +484,19 @@
       try {
         const data = await apiPost({ action: "sync" });
         if (!data || !data.ok) return;
-        const nextItems = dedupeById(data.queue || items);
+        const remoteItems = dedupeById(data.queue || items).map((it) => {
+          const localMatch = items.find((l) => String(l.id) === String(it.id));
+          const evictedByDrive = Array.isArray(data.evictedIds) && it.driveFileId && data.evictedIds.includes(it.driveFileId);
+          return {
+            ...it,
+            stored: evictedByDrive ? false : (localMatch ? Boolean(localMatch.stored) : Boolean(it.stored))
+          };
+        });
         const nextTickets = dedupeById((data.tickets || tickets).map((t) => ({ ...t, devStatus: normalizeStatus(t.devStatus) })));
         const newestAction = nextTickets.find((t) => t.devStatus === "Action Required");
         const newestId = newestAction ? `${newestAction.id}:${newestAction.correction}` : null;
 
-        items = nextItems;
+        items = remoteItems;
         tickets = nextTickets;
         localStorage.setItem(META_KEY, JSON.stringify(items));
         localStorage.setItem(TICKETS_KEY, JSON.stringify(tickets));
@@ -472,9 +507,6 @@
           $("liveBannerText").textContent = `New QC correction: ${newestAction.contentName}`;
           $("liveBanner").classList.add("show");
           playPing();
-          if ("Notification" in window && Notification.permission === "granted") {
-            new Notification("QC Correction", { body: `${newestAction.contentName}: ${newestAction.correction}` });
-          }
         }
         lastSeenActionId = newestId;
       } catch (err) {
@@ -491,11 +523,14 @@
         alert("File exceeds the 3 GB limit.");
         return false;
       }
-      while (activePoolMb() + incomingMb > CONFIG.POOL_LIMIT_MB) {
-        const oldest = items.find((x) => x.stored);
-        if (!oldest) break;
-        oldest.stored = false;
-        await deleteBlob(oldest.id);
+      // FIFO eviction: oldest stored videos are removed first so total stays under 3 GB
+      const chronological = [...items].reverse();
+      for (const oldItem of chronological) {
+        if (activePoolMb() + incomingMb <= CONFIG.POOL_LIMIT_MB) break;
+        if (oldItem.stored) {
+          oldItem.stored = false;
+          await deleteBlob(oldItem.id);
+        }
       }
       return true;
     }
@@ -531,9 +566,6 @@
         const role = String(auth.role || "").trim().toLowerCase();
         $("loginError").classList.remove("show");
         sessionStorage.setItem(SESSION_KEY, JSON.stringify({ role, label: auth.label || role, user: auth.user }));
-        if (role === "developer" && "Notification" in window && Notification.permission === "default") {
-          await Notification.requestPermission().catch(() => {});
-        }
         applyView();
       } catch (err) {
         $("loginError").textContent = "Login request failed. Check Web App access.";
@@ -576,7 +608,7 @@
                 <div class="content-item" onclick="openReview('${escapeHtml(item.id)}')">
                   <div>
                     <div class="content-title">${escapeHtml(item.name)}</div>
-                    <div class="content-meta">${escapeHtml(item.fileName)} &bull; ${Number(item.sizeMb || 0).toFixed(1)} MB</div>
+                    <div class="content-meta">${escapeHtml(item.fileName)} &bull; ${Number(item.sizeMb || 0).toFixed(1)} MB${item.stored ? "" : " &bull; Archive/Drive"}</div>
                     ${devReply ? `<div class="dev-note-inline">Developer Note: ${escapeHtml(devReply)}</div>` : ""}
                   </div>
                   <div class="badges-col">
@@ -639,10 +671,24 @@
       $("modalMeta").textContent = `${item.fileName} • ${Number(item.sizeMb || 0).toFixed(1)} MB`;
       $("correctionText").value = item.correction || "";
       $("speedSelect").value = "1";
+
+      const link = $("drivePreviewLink");
+      if (item.driveFileId) {
+        link.href = `https://drive.google.com/file/d/${encodeURIComponent(item.driveFileId)}/view`;
+        link.style.display = "inline-block";
+      } else {
+        link.style.display = "none";
+      }
+
       if (currentVideoUrl) URL.revokeObjectURL(currentVideoUrl);
-      const blob = item.stored ? await getBlob(item.id) : null;
-      if (blob) { currentVideoUrl = URL.createObjectURL(blob); $("reviewVideo").src = currentVideoUrl; }
-      else { $("reviewVideo").removeAttribute("src"); $("reviewVideo").load(); }
+      const blob = await getBlob(item.id);
+      if (blob) {
+        currentVideoUrl = URL.createObjectURL(blob);
+        $("reviewVideo").src = currentVideoUrl;
+      } else {
+        $("reviewVideo").removeAttribute("src");
+        $("reviewVideo").load();
+      }
       refreshTimestampChips();
       $("reviewModal").classList.add("open");
     }
@@ -730,13 +776,14 @@
       try {
         const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
         await saveBlob(id, file);
-        setUploadProgress(65, "Syncing with Google Sheet...", false);
+        setUploadProgress(65, "Syncing FIFO pool with Google Sheet...", false);
 
         const item = {
           id,
           name,
           fileName: file.name,
           sizeMb,
+          sizeBytes: file.size,
           driveFileId: $("driveFileId").value.trim(),
           status: "pending",
           stored: true,
@@ -776,16 +823,15 @@
       try {
         const severity = $("severitySelect").value;
         const rawText = $("correctionText").value.trim();
-        const correction = `[${severity}] ${rawText || "Approved."}`;
+        const correction = rawText.startsWith("[") ? rawText : `[${severity}] ${rawText || "Approved."}`;
         const reviewedAt = new Date().toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
         const ticketId = item.ticketId || `t_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
         item.status = "reviewed";
         item.correction = correction;
-        item.stored = false;
         item.ticketId = ticketId;
         item.devStatus = "Action Required";
-        await deleteBlob(item.id);
+        // Keep local video blob until FIFO 3 GB eviction removes it so QC can re-watch & add corrections
 
         const ticket = {
           id: ticketId,
@@ -806,7 +852,7 @@
         activeTab = "reviewed";
         document.querySelectorAll("#qcWorkspace .tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === "reviewed"));
         await pullRemoteSync(false);
-        showToast("Review submitted — Sent to Developer.");
+        showToast("Review submitted — Re-watch anytime.");
       } finally {
         isSubmittingReview = false;
         $("reviewSubmitBtn").disabled = false;
@@ -865,6 +911,7 @@
       render();
     };
 
+    syncSfxButton();
     setInterval(() => { if (getSession() && !isUploading && !isSubmittingReview) pullRemoteSync(true); }, 15000);
     applyView();
   </script>
