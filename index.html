@@ -94,7 +94,7 @@
     .modal-body { padding: 20px; overflow-y: auto; }
     video, iframe.drive-frame { width: 100%; height: 370px; border: 0; border-radius: 12px; background: #0b0f14; margin-bottom: 10px; }
     .player-toolbar, .timestamp-list { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
-    .ts-input { width: 84px; padding: 6px 9px; font-size: 0.82rem; text-align: center; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+    .player-toolbar input.ts-input { width: 96px; flex: 0 0 96px; padding: 6px 9px; font-size: 0.84rem; text-align: center; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
     .ts-chip { background: var(--primary-soft); color: var(--primary); border: 1px solid #99f6e4; border-radius: 999px; padding: 4px 10px; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
     .qc-row-split { display: grid; grid-template-columns: 180px 1fr; gap: 12px; margin-bottom: 12px; }
     @media (max-width: 640px) { .qc-row-split { grid-template-columns: 1fr; } }
@@ -545,7 +545,7 @@
 
     function getActiveTimestamp() {
       const v = $("reviewVideo");
-      if (v.style.display !== "none") {
+      if (v.style.display !== "none" && v.currentTime > 0) {
         const formatted = formatTime(v.currentTime);
         $("tsInput").value = formatted;
         return formatted;
@@ -579,9 +579,16 @@
     $("speedSelect").addEventListener("change", () => { $("reviewVideo").playbackRate = Number($("speedSelect").value); });
     $("insertTsBtn").addEventListener("click", () => {
       const ts = getActiveTimestamp();
-      if (!ts) { showToast("Enter MM:SS (e.g. 00:51)"); return; }
+      if (!ts) {
+        showToast("Enter time as MM:SS (example: 01:05)");
+        $("tsInput").focus();
+        return;
+      }
       const ta = $("correctionText");
-      ta.value += (ta.value ? "\n" : "") + `[${ts}] `;
+      const stamp = `[${ts}] `;
+      if (!ta.value.endsWith(stamp)) {
+        ta.value += (ta.value && !ta.value.endsWith("\n") ? "\n" : "") + stamp;
+      }
       ta.focus();
       refreshTimestampChips();
     });
