@@ -355,6 +355,20 @@
     };
     const escapeHtml = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+    function formatDisplayName(raw) {
+      const val = String(raw || "").trim();
+      if (!val) return "Unassigned";
+      const localPart = val.includes("@") ? val.split("@")[0] : val;
+      const cleaned = localPart
+        .replace(/[._-]+/g, " ")
+        .replace(/\d+$/g, "")
+        .trim() || localPart;
+      return cleaned
+        .split(/\s+/)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+        .join(" ");
+    }
+
     function dedupeById(arr) {
       const seen = new Set();
       return (Array.isArray(arr) ? arr : []).filter((row) => {
@@ -585,7 +599,7 @@
       if (!session) return;
 
       loadScopedCache();
-      $("sessionChip").textContent = `${session.label || session.role} • ${session.user}`;
+      $("sessionChip").textContent = `${session.label || session.role} • ${formatDisplayName(session.user)}`;
       const newestAction = tickets.find((t) => t.devStatus === "Action Required");
       lastSeenActionId = newestAction ? `${newestAction.id}:${newestAction.correction}` : null;
       render();
@@ -649,16 +663,14 @@
               const linked = findLinkedTicket(item);
               const devState = normalizeStatus(linked?.devStatus || item.devStatus || "");
               const devReply = linked?.devReply || item.devReply || "";
-              const uploadedBy = item.uploadedBy || linked?.uploadedBy || "Unassigned";
-              const reviewedBy = item.reviewedBy || linked?.reviewedBy || "";
-              const resolvedBy = linked?.resolvedBy || item.resolvedBy || "";
+              const devName = formatDisplayName(item.uploadedBy || linked?.uploadedBy || "");
               const showDevBadge = String(item.status).toLowerCase() === "reviewed" && devState;
               return `
                 <div class="content-item" onclick="openReview('${escapeHtml(item.id)}')">
                   <div>
                     <div class="content-title">${escapeHtml(item.name)}</div>
                     <div class="content-meta">${escapeHtml(item.fileName)} &bull; ${Number(item.sizeMb || 0).toFixed(1)} MB${item.stored ? "" : " &bull; Archive/Drive"}</div>
-                    <div class="actor-line">Developer: ${escapeHtml(uploadedBy)}${reviewedBy ? ` &bull; QC: ${escapeHtml(reviewedBy)}` : ""}${resolvedBy ? ` &bull; Updated by: ${escapeHtml(resolvedBy)}` : ""}</div>
+                    <div class="actor-line">Developer: ${escapeHtml(devName)}</div>
                     ${devReply ? `<div class="dev-note-inline">Developer Note: ${escapeHtml(devReply)}</div>` : ""}
                   </div>
                   <div class="badges-col">
@@ -683,7 +695,7 @@
                   <div>
                     <div class="ticket-title">${escapeHtml(t.contentName)}</div>
                     <div class="ticket-meta">${escapeHtml(t.fileName)} &bull; ${escapeHtml(t.reviewedAt)}</div>
-                    <div class="actor-line">Developer: ${escapeHtml(t.uploadedBy || session.user)}${t.reviewedBy ? ` &bull; QC: ${escapeHtml(t.reviewedBy)}` : ""}${t.resolvedBy ? ` &bull; Updated by: ${escapeHtml(t.resolvedBy)}` : ""}</div>
+                    <div class="actor-line">Developer: ${escapeHtml(formatDisplayName(t.uploadedBy || session.user))}</div>
                   </div>
                   <span class="status-pill ${escapeHtml(t.devStatus)}">${escapeHtml(t.devStatus)}</span>
                 </div>
@@ -719,7 +731,7 @@
       if (!item) return;
       activeItemId = item.id;
       $("modalTitle").textContent = item.name;
-      $("modalMeta").textContent = `${item.fileName} • ${Number(item.sizeMb || 0).toFixed(1)} MB • Developer: ${item.uploadedBy || "Unassigned"}`;
+      $("modalMeta").textContent = `${item.fileName} • ${Number(item.sizeMb || 0).toFixed(1)} MB • Developer: ${formatDisplayName(item.uploadedBy || "")}`;
       $("correctionText").value = item.correction || "";
       $("speedSelect").value = "1";
 
@@ -847,7 +859,7 @@
         await apiPost({ action: "uploadMeta", folderId: CONFIG.DRIVE_FOLDER_ID, actor: session.user, item });
 
         setUploadProgress(100, "Uploaded — Completed", true);
-        showToast(`Uploaded "${name}" by ${session.user}`);
+        showToast(`Uploaded "${name}" by ${formatDisplayName(session.user)}`);
         resetUploadFormCompletely();
         await pullRemoteSync(false);
       } catch (err) {
@@ -906,7 +918,7 @@
         activeTab = "reviewed";
         document.querySelectorAll("#qcWorkspace .tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === "reviewed"));
         await pullRemoteSync(false);
-        showToast(`Sent correction to ${ticket.uploadedBy || "developer"}`);
+        showToast(`Sent correction to ${formatDisplayName(ticket.uploadedBy)}`);
       } finally {
         isSubmittingReview = false;
         $("reviewSubmitBtn").disabled = false;
@@ -935,7 +947,7 @@
       persistLocal("DEV_STATUS_UPDATED");
       await apiPost({ action: "updateTicket", actor: session.user, ticket: t });
       render();
-      showToast(`Marked as ${status} by ${session.user}`);
+      showToast(`Marked as ${status}`);
     }
 
     document.querySelectorAll("#qcWorkspace .tab").forEach((tab) => tab.addEventListener("click", () => {
