@@ -94,7 +94,9 @@
     .modal-body { padding: 20px; overflow-y: auto; }
     video, iframe.drive-frame { width: 100%; height: 370px; border: 0; border-radius: 12px; background: #0b0f14; margin-bottom: 10px; }
     .player-toolbar, .timestamp-list { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
-    .player-toolbar input.ts-input { width: 96px; flex: 0 0 96px; padding: 6px 9px; font-size: 0.84rem; text-align: center; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+    .time-group { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; }
+    .time-group input { width: 48px; border: 0; background: transparent; text-align: center; font-size: 0.84rem; font-weight: 700; padding: 2px; }
+    .time-group span { font-size: 0.75rem; color: var(--muted); font-weight: 700; }
     .ts-chip { background: var(--primary-soft); color: var(--primary); border: 1px solid #99f6e4; border-radius: 999px; padding: 4px 10px; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
     .qc-row-split { display: grid; grid-template-columns: 180px 1fr; gap: 12px; margin-bottom: 12px; }
     @media (max-width: 640px) { .qc-row-split { grid-template-columns: 1fr; } }
@@ -215,7 +217,13 @@
         <div class="player-toolbar">
           <button class="btn btn-sm" type="button" id="back5Btn">-5s</button>
           <button class="btn btn-sm" type="button" id="fwd5Btn">+5s</button>
-          <input id="tsInput" class="ts-input" type="text" value="00:00" placeholder="MM:SS" title="Timestamp (auto-filled for local video; editable for Drive preview)" />
+          <button class="btn btn-sm" type="button" id="fwd1mBtn">+1m</button>
+          <div class="time-group">
+            <input id="minInput" type="number" min="0" max="999" value="0" aria-label="Minutes" />
+            <span>m</span>
+            <input id="secInput" type="number" min="0" max="59" value="0" aria-label="Seconds" />
+            <span>s</span>
+          </div>
           <button class="btn btn-sm btn-accent" type="button" id="insertTsBtn">Insert Timestamp</button>
           <select id="speedSelect" style="width:auto;padding:6px 10px;font-size:0.8rem;">
             <option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option>
@@ -282,15 +290,6 @@
     };
     const formatTime = (sec) => { const t = Math.max(0, Math.floor(sec || 0)); return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
     const parseTimeToSec = (ts) => { const p = ts.split(":").map(Number); return p.length === 2 && !p.some(Number.isNaN) ? p[0] * 60 + p[1] : 0; };
-    const normalizeTs = (raw) => {
-      const clean = String(raw || "").trim();
-      if (/^\d{1,2}:\d{2}$/.test(clean)) {
-        const [m, s] = clean.split(":");
-        return `${String(Number(m)).padStart(2, "0")}:${String(Number(s)).padStart(2, "0")}`;
-      }
-      if (/^\d+$/.test(clean)) return formatTime(Number(clean));
-      return null;
-    };
     const showToast = (msg) => { const el = $("toast"); el.textContent = msg; el.classList.add("show"); clearTimeout(showToast._t); showToast._t = setTimeout(() => el.classList.remove("show"), 3200); };
 
     function playClick() {
@@ -514,6 +513,23 @@
     }
     function jumpToTs(ts) { const v = $("reviewVideo"); if (v.style.display !== "none") { v.currentTime = parseTimeToSec(ts); v.play().catch(() => {}); } }
 
+    function setMinSecFromTotal(totalSec) {
+      const t = Math.max(0, Math.floor(totalSec || 0));
+      const m = Math.floor(t / 60);
+      const s = t % 60;
+      $("minInput").value = m;
+      $("secInput").value = s;
+      $("liveTimeBadge").textContent = formatTime(t);
+    }
+
+    function getMinSecFormatted() {
+      const m = Math.max(0, Math.floor(Number($("minInput").value || 0)));
+      const s = Math.min(59, Math.max(0, Math.floor(Number($("secInput").value || 0))));
+      $("minInput").value = m;
+      $("secInput").value = s;
+      return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    }
+
     async function openReview(id) {
       const item = items.find((x) => String(x.id) === String(id));
       if (!item) return;
@@ -521,8 +537,7 @@
       $("modalTitle").textContent = item.name;
       $("modalMeta").textContent = `${item.fileName} • Developer: ${formatDisplayName(item.uploadedBy)}`;
       $("correctionText").value = item.correction || "";
-      $("tsInput").value = "00:00";
-      $("liveTimeBadge").textContent = "00:00";
+      setMinSecFromTotal(0);
       $("revokeReviewBtn").style.display = item.status === "reviewed" ? "inline-flex" : "none";
 
       if (currentVideoUrl) { URL.revokeObjectURL(currentVideoUrl); currentVideoUrl = null; }
@@ -543,52 +558,30 @@
       activeItemId = null;
     }
 
-    function getActiveTimestamp() {
-      const v = $("reviewVideo");
-      if (v.style.display !== "none" && v.currentTime > 0) {
-        const formatted = formatTime(v.currentTime);
-        $("tsInput").value = formatted;
-        return formatted;
-      }
-      return normalizeTs($("tsInput").value);
-    }
-
-    $("reviewVideo").addEventListener("timeupdate", () => {
-      const formatted = formatTime($("reviewVideo").currentTime);
-      $("liveTimeBadge").textContent = formatted;
-      $("tsInput").value = formatted;
-    });
+    $("reviewVideo").addEventListener("timeupdate", () => setMinSecFromTotal($("reviewVideo").currentTime));
     $("back5Btn").addEventListener("click", () => {
       const v = $("reviewVideo");
-      if (v.style.display !== "none") {
-        v.currentTime = Math.max(0, v.currentTime - 5);
-      } else {
-        const cur = Math.max(0, parseTimeToSec(normalizeTs($("tsInput").value) || "00:00") - 5);
-        $("tsInput").value = formatTime(cur);
-      }
+      if (v.style.display !== "none") v.currentTime = Math.max(0, v.currentTime - 5);
+      else setMinSecFromTotal(Number($("minInput").value || 0) * 60 + Number($("secInput").value || 0) - 5);
     });
     $("fwd5Btn").addEventListener("click", () => {
       const v = $("reviewVideo");
-      if (v.style.display !== "none") {
-        v.currentTime = v.currentTime + 5;
-      } else {
-        const cur = parseTimeToSec(normalizeTs($("tsInput").value) || "00:00") + 5;
-        $("tsInput").value = formatTime(cur);
-      }
+      if (v.style.display !== "none") v.currentTime = v.currentTime + 5;
+      else setMinSecFromTotal(Number($("minInput").value || 0) * 60 + Number($("secInput").value || 0) + 5);
+    });
+    $("fwd1mBtn").addEventListener("click", () => {
+      const v = $("reviewVideo");
+      if (v.style.display !== "none") v.currentTime = v.currentTime + 60;
+      else setMinSecFromTotal(Number($("minInput").value || 0) * 60 + Number($("secInput").value || 0) + 60);
     });
     $("speedSelect").addEventListener("change", () => { $("reviewVideo").playbackRate = Number($("speedSelect").value); });
     $("insertTsBtn").addEventListener("click", () => {
-      const ts = getActiveTimestamp();
-      if (!ts) {
-        showToast("Enter time as MM:SS (example: 01:05)");
-        $("tsInput").focus();
-        return;
-      }
+      const v = $("reviewVideo");
+      if (v.style.display !== "none" && v.currentTime > 0) setMinSecFromTotal(v.currentTime);
+      const ts = getMinSecFormatted();
       const ta = $("correctionText");
       const stamp = `[${ts}] `;
-      if (!ta.value.endsWith(stamp)) {
-        ta.value += (ta.value && !ta.value.endsWith("\n") ? "\n" : "") + stamp;
-      }
+      if (!ta.value.endsWith(stamp)) ta.value += (ta.value && !ta.value.endsWith("\n") ? "\n" : "") + stamp;
       ta.focus();
       refreshTimestampChips();
     });
