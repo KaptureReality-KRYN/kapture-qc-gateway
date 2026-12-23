@@ -106,9 +106,9 @@
 
     .badges-col { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
     .pill, .status-pill { font-size: 0.74rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
-    .pill.pending { background: var(--amber-bg); color: var(--amber-text); }
+    .pill.pending, .status-pill.Pending\ QC { background: var(--amber-bg); color: var(--amber-text); }
     .pill.reviewed, .status-pill.Resolved { background: var(--green-bg); color: var(--green-text); }
-    .status-pill.New { background: var(--accent-soft); color: var(--accent); }
+    .status-pill.Action\ Required, .status-pill.New { background: var(--accent-soft); color: var(--accent); }
     .status-pill.In\ Progress { background: var(--amber-bg); color: var(--amber-text); }
 
     .alert-banner { display: none; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; border-radius: 12px; padding: 13px 16px; margin-bottom: 16px; justify-content: space-between; align-items: center; gap: 12px; font-size: 0.88rem; font-weight: 600; }
@@ -244,7 +244,8 @@
         <section class="card">
           <div class="tabs">
             <button class="tab dev-tab active" data-filter="all" type="button">All</button>
-            <button class="tab dev-tab" data-filter="New" type="button">New</button>
+            <button class="tab dev-tab" data-filter="Pending QC" type="button">Pending QC</button>
+            <button class="tab dev-tab" data-filter="Action Required" type="button">Action Required</button>
             <button class="tab dev-tab" data-filter="In Progress" type="button">In Progress</button>
             <button class="tab dev-tab" data-filter="Resolved" type="button">Resolved</button>
           </div>
@@ -331,7 +332,7 @@
     let currentVideoUrl = null;
     let isUploading = false;
     let isSubmittingReview = false;
-    let lastSeenTicketId = null;
+    let lastSeenActionId = null;
     let items = dedupeById(JSON.parse(localStorage.getItem(META_KEY) || "[]"));
     let tickets = dedupeById(JSON.parse(localStorage.getItem(TICKETS_KEY) || "[]"));
 
@@ -353,6 +354,12 @@
         seen.add(key);
         return true;
       });
+    }
+
+    function normalizeStatus(st) {
+      const s = String(st || "").trim();
+      if (s === "New") return "Action Required";
+      return s || "Pending QC";
     }
 
     function formatTime(sec) {
@@ -419,13 +426,40 @@
       channel.postMessage({ type, at: Date.now() });
     }
 
+    function buildDeveloperFeed() {
+      const fromTickets = tickets.map((t) => ({
+        ...t,
+        devStatus: normalizeStatus(t.devStatus),
+        isReviewedByQc: true
+      }));
+      const ticketQueueIds = new Set(fromTickets.map((t) => String(t.queueId || t.id)));
+
+      const pendingUploads = items
+        .filter((it) => String(it.status).toLowerCase() === "pending" && !ticketQueueIds.has(String(it.id)))
+        .map((it) => ({
+          id: it.id,
+          queueId: it.id,
+          contentName: it.name,
+          fileName: it.fileName,
+          correction: "Uploaded and waiting for QC review.",
+          reviewedAt: "Pending QC",
+          devStatus: "Pending QC",
+          unread: false,
+          devReply: "",
+          isReviewedByQc: false
+        }));
+
+      return [...fromTickets, ...pendingUploads];
+    }
+
     async function pullRemoteSync(notifyIfNew = false) {
       try {
         const data = await apiPost({ action: "sync" });
         if (!data || !data.ok) return;
         const nextItems = dedupeById(data.queue || items);
-        const nextTickets = dedupeById(data.tickets || tickets);
-        const newestId = nextTickets[0]?.id || null;
+        const nextTickets = dedupeById((data.tickets || tickets).map((t) => ({ ...t, devStatus: normalizeStatus(t.devStatus) })));
+        const newestAction = nextTickets.find((t) => t.devStatus === "Action Required");
+        const newestId = newestAction ? `${newestAction.id}:${newestAction.correction}` : null;
 
         items = nextItems;
         tickets = nextTickets;
@@ -434,16 +468,15 @@
         render();
 
         const session = getSession();
-        if (notifyIfNew && session?.role === "developer" && newestId && newestId !== lastSeenTicketId) {
-          const latest = nextTickets[0];
-          $("liveBannerText").textContent = `New QC correction: ${latest.contentName}`;
+        if (notifyIfNew && session?.role === "developer" && newestId && newestId !== lastSeenActionId) {
+          $("liveBannerText").textContent = `New QC correction: ${newestAction.contentName}`;
           $("liveBanner").classList.add("show");
           playPing();
           if ("Notification" in window && Notification.permission === "granted") {
-            new Notification("QC Correction", { body: `${latest.contentName}: ${latest.correction}` });
+            new Notification("QC Correction", { body: `${newestAction.contentName}: ${newestAction.correction}` });
           }
         }
-        lastSeenTicketId = newestId;
+        lastSeenActionId = newestId;
       } catch (err) {
         console.error("Sync failed:", err);
       }
@@ -478,7 +511,8 @@
       $("alertsBtn").style.display = session?.role === "developer" ? "inline-flex" : "none";
       if (!session) return;
       $("sessionChip").textContent = `${session.label || session.role} • ${session.user}`;
-      lastSeenTicketId = tickets[0]?.id || null;
+      const newestAction = tickets.find((t) => t.devStatus === "Action Required");
+      lastSeenActionId = newestAction ? `${newestAction.id}:${newestAction.correction}` : null;
       render();
       pullRemoteSync(false);
     }
@@ -516,6 +550,7 @@
     function findLinkedTicket(item) {
       return tickets.find((t) =>
         (item.ticketId && String(t.id) === String(item.ticketId)) ||
+        (t.queueId && String(t.queueId) === String(item.id)) ||
         (t.contentName === item.name && t.fileName === item.fileName)
       ) || null;
     }
@@ -534,8 +569,9 @@
         $("contentList").innerHTML = list.length
           ? list.map((item) => {
               const linked = findLinkedTicket(item);
-              const devState = linked?.devStatus || item.devStatus || "";
+              const devState = normalizeStatus(linked?.devStatus || item.devStatus || "");
               const devReply = linked?.devReply || item.devReply || "";
+              const showDevBadge = String(item.status).toLowerCase() === "reviewed" && devState;
               return `
                 <div class="content-item" onclick="openReview('${escapeHtml(item.id)}')">
                   <div>
@@ -545,7 +581,7 @@
                   </div>
                   <div class="badges-col">
                     <span class="pill ${escapeHtml(item.status)}">${escapeHtml(item.status)}</span>
-                    ${devState ? `<span class="status-pill ${escapeHtml(devState)}">Dev: ${escapeHtml(devState)}</span>` : ""}
+                    ${showDevBadge ? `<span class="status-pill ${escapeHtml(devState)}">Dev: ${escapeHtml(devState)}</span>` : ""}
                   </div>
                 </div>
               `;
@@ -554,9 +590,10 @@
       }
 
       if (session.role === "developer") {
-        const unread = tickets.filter((t) => Boolean(t.unread)).length;
+        const feed = buildDeveloperFeed();
+        const unread = feed.filter((t) => Boolean(t.unread)).length;
         $("unreadBadge").textContent = unread;
-        const list = tickets.filter((t) => activeFilter === "all" ? true : t.devStatus === activeFilter);
+        const list = feed.filter((t) => activeFilter === "all" ? true : t.devStatus === activeFilter);
         $("ticketList").innerHTML = list.length
           ? list.map((t) => `
               <div class="ticket ${t.unread ? "unread" : ""}">
@@ -568,14 +605,16 @@
                   <span class="status-pill ${escapeHtml(t.devStatus)}">${escapeHtml(t.devStatus)}</span>
                 </div>
                 <div class="correction-box">${escapeHtml(t.correction)}</div>
-                <div class="ticket-actions">
-                  <input class="reply" id="reply-${escapeHtml(t.id)}" type="text" value="${escapeHtml(t.devReply || "")}" placeholder="Optional fix note for QC..." />
-                  <button class="btn" type="button" onclick="setStatus('${escapeHtml(t.id)}', 'In Progress')">In Progress</button>
-                  <button class="btn btn-ok" type="button" onclick="setStatus('${escapeHtml(t.id)}', 'Resolved')">Resolved</button>
-                </div>
+                ${t.isReviewedByQc ? `
+                  <div class="ticket-actions">
+                    <input class="reply" id="reply-${escapeHtml(t.id)}" type="text" value="${escapeHtml(t.devReply || "")}" placeholder="Optional fix note for QC..." />
+                    <button class="btn" type="button" onclick="setStatus('${escapeHtml(t.id)}', 'In Progress')">In Progress</button>
+                    <button class="btn btn-ok" type="button" onclick="setStatus('${escapeHtml(t.id)}', 'Resolved')">Resolved</button>
+                  </div>
+                ` : ""}
               </div>
             `).join("")
-          : `<div class="empty">No tickets.</div>`;
+          : `<div class="empty">No items in this view.</div>`;
       }
     }
 
@@ -703,7 +742,7 @@
           stored: true,
           correction: "",
           ticketId: "",
-          devStatus: "",
+          devStatus: "Pending QC",
           devReply: ""
         };
         items.unshift(item);
@@ -711,7 +750,7 @@
         await apiPost({ action: "uploadMeta", folderId: CONFIG.DRIVE_FOLDER_ID, item });
 
         setUploadProgress(100, "Uploaded — Completed", true);
-        showToast(`Uploaded "${name}" — Completed`);
+        showToast(`Uploaded "${name}" — Pending QC`);
         resetUploadFormCompletely();
         await pullRemoteSync(false);
       } catch (err) {
@@ -739,13 +778,13 @@
         const rawText = $("correctionText").value.trim();
         const correction = `[${severity}] ${rawText || "Approved."}`;
         const reviewedAt = new Date().toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-        const ticketId = `t_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const ticketId = item.ticketId || `t_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
         item.status = "reviewed";
         item.correction = correction;
         item.stored = false;
         item.ticketId = ticketId;
-        item.devStatus = "New";
+        item.devStatus = "Action Required";
         await deleteBlob(item.id);
 
         const ticket = {
@@ -755,11 +794,11 @@
           fileName: item.fileName,
           correction,
           reviewedAt,
-          devStatus: "New",
+          devStatus: "Action Required",
           unread: true,
           devReply: ""
         };
-        tickets.unshift(ticket);
+        tickets = [ticket, ...tickets.filter((t) => String(t.id) !== String(ticketId))];
         persistLocal("DEV_CORRECTION");
         await apiPost({ action: "submitReview", item, ticket });
 
@@ -767,7 +806,7 @@
         activeTab = "reviewed";
         document.querySelectorAll("#qcWorkspace .tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === "reviewed"));
         await pullRemoteSync(false);
-        showToast("Review submitted — Completed.");
+        showToast("Review submitted — Sent to Developer.");
       } finally {
         isSubmittingReview = false;
         $("reviewSubmitBtn").disabled = false;
