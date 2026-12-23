@@ -323,7 +323,7 @@
       POOL_LIMIT_MB: 3072
     };
 
-    const SESSION_KEY = "kapture_auth_session_v2";
+    const SESSION_KEY = "kapture_auth_session_v3";
     const SFX_KEY = "kapture_sfx_enabled_v1";
     const DB_NAME = "kapture_qc_videos_db";
     const STORE_NAME = "videos";
@@ -341,11 +341,12 @@
     let tickets = [];
 
     const $ = (id) => document.getElementById(id);
+    const normEmail = (v) => String(v || "").trim().toLowerCase();
     const getSession = () => {
       try {
         const s = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null");
         if (!s || !s.user) return null;
-        return { ...s, role: String(s.role || "").trim().toLowerCase(), user: String(s.user).trim().toLowerCase() };
+        return { ...s, role: String(s.role || "").trim().toLowerCase(), user: normEmail(s.user) };
       } catch (_) { return null; }
     };
     const scopeKey = (base) => {
@@ -467,21 +468,27 @@
     function buildDeveloperFeed() {
       const session = getSession();
       const currentUser = session?.user || "";
-      const fromTickets = tickets.map((t) => ({
-        ...t,
-        devStatus: normalizeStatus(t.devStatus),
-        isReviewedByQc: true
-      }));
+      const ownedQueueIds = new Set(
+        items.filter((it) => normEmail(it.uploadedBy) === currentUser).map((it) => String(it.id))
+      );
+
+      const fromTickets = tickets
+        .filter((t) => normEmail(t.uploadedBy) === currentUser || (t.queueId && ownedQueueIds.has(String(t.queueId))))
+        .map((t) => ({
+          ...t,
+          devStatus: normalizeStatus(t.devStatus),
+          isReviewedByQc: true
+        }));
       const ticketQueueIds = new Set(fromTickets.map((t) => String(t.queueId || t.id)));
 
       const pendingUploads = items
-        .filter((it) => String(it.status).toLowerCase() === "pending" && !ticketQueueIds.has(String(it.id)))
+        .filter((it) => normEmail(it.uploadedBy) === currentUser && String(it.status).toLowerCase() === "pending" && !ticketQueueIds.has(String(it.id)))
         .map((it) => ({
           id: it.id,
           queueId: it.id,
           contentName: it.name,
           fileName: it.fileName,
-          uploadedBy: it.uploadedBy || currentUser || "Legacy Upload",
+          uploadedBy: normEmail(it.uploadedBy),
           correction: "Uploaded and waiting for QC review.",
           reviewedAt: "Pending QC",
           devStatus: "Pending QC",
@@ -501,28 +508,31 @@
         const data = await apiPost({ action: "sync", user: session.user, role: session.role });
         if (!data || !data.ok) return;
 
-        const remoteItems = dedupeById(data.queue || []).map((it) => {
+        let remoteItems = dedupeById(data.queue || []).map((it) => {
           const localMatch = items.find((l) => String(l.id) === String(it.id));
           const evictedByDrive = Array.isArray(data.evictedIds) && it.driveFileId && data.evictedIds.includes(it.driveFileId);
           return {
             ...it,
-            uploadedBy: it.uploadedBy || localMatch?.uploadedBy || "",
-            reviewedBy: it.reviewedBy || localMatch?.reviewedBy || "",
-            resolvedBy: it.resolvedBy || localMatch?.resolvedBy || "",
+            uploadedBy: normEmail(it.uploadedBy),
+            reviewedBy: normEmail(it.reviewedBy),
+            resolvedBy: normEmail(it.resolvedBy),
             stored: evictedByDrive ? false : (localMatch ? Boolean(localMatch.stored) : Boolean(it.stored))
           };
         });
 
-        const nextTickets = dedupeById((data.tickets || []).map((t) => {
-          const localMatch = tickets.find((l) => String(l.id) === String(t.id));
-          return {
-            ...t,
-            devStatus: normalizeStatus(t.devStatus),
-            uploadedBy: t.uploadedBy || localMatch?.uploadedBy || "",
-            reviewedBy: t.reviewedBy || localMatch?.reviewedBy || "",
-            resolvedBy: t.resolvedBy || localMatch?.resolvedBy || ""
-          };
-        }));
+        let nextTickets = dedupeById((data.tickets || []).map((t) => ({
+          ...t,
+          devStatus: normalizeStatus(t.devStatus),
+          uploadedBy: normEmail(t.uploadedBy),
+          reviewedBy: normEmail(t.reviewedBy),
+          resolvedBy: normEmail(t.resolvedBy)
+        })));
+
+        if (session.role === "developer") {
+          const ownedIds = new Set(remoteItems.filter((q) => q.uploadedBy === session.user).map((q) => String(q.id)));
+          remoteItems = remoteItems.filter((q) => q.uploadedBy === session.user);
+          nextTickets = nextTickets.filter((t) => t.uploadedBy === session.user || (t.queueId && ownedIds.has(String(t.queueId))));
+        }
 
         const newestAction = nextTickets.find((t) => t.devStatus === "Action Required");
         const newestId = newestAction ? `${newestAction.id}:${newestAction.correction}` : null;
@@ -584,7 +594,7 @@
 
     $("loginForm").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const email = $("username").value.trim().toLowerCase();
+      const email = normEmail($("username").value);
       const password = $("password").value;
       try {
         const auth = await apiPost({ action: "login", email, password });
@@ -598,7 +608,7 @@
         sessionStorage.setItem(SESSION_KEY, JSON.stringify({
           role,
           label: auth.label || role,
-          user: String(auth.user || email).trim().toLowerCase()
+          user: normEmail(auth.user || email)
         }));
         applyView();
       } catch (err) {
@@ -639,7 +649,7 @@
               const linked = findLinkedTicket(item);
               const devState = normalizeStatus(linked?.devStatus || item.devStatus || "");
               const devReply = linked?.devReply || item.devReply || "";
-              const uploadedBy = item.uploadedBy || linked?.uploadedBy || "Legacy Upload";
+              const uploadedBy = item.uploadedBy || linked?.uploadedBy || "Unassigned";
               const reviewedBy = item.reviewedBy || linked?.reviewedBy || "";
               const resolvedBy = linked?.resolvedBy || item.resolvedBy || "";
               const showDevBadge = String(item.status).toLowerCase() === "reviewed" && devState;
@@ -648,7 +658,7 @@
                   <div>
                     <div class="content-title">${escapeHtml(item.name)}</div>
                     <div class="content-meta">${escapeHtml(item.fileName)} &bull; ${Number(item.sizeMb || 0).toFixed(1)} MB${item.stored ? "" : " &bull; Archive/Drive"}</div>
-                    <div class="actor-line">Uploaded by: ${escapeHtml(uploadedBy)}${reviewedBy ? ` &bull; Reviewed by: ${escapeHtml(reviewedBy)}` : ""}${resolvedBy ? ` &bull; Updated by: ${escapeHtml(resolvedBy)}` : ""}</div>
+                    <div class="actor-line">Developer: ${escapeHtml(uploadedBy)}${reviewedBy ? ` &bull; QC: ${escapeHtml(reviewedBy)}` : ""}${resolvedBy ? ` &bull; Updated by: ${escapeHtml(resolvedBy)}` : ""}</div>
                     ${devReply ? `<div class="dev-note-inline">Developer Note: ${escapeHtml(devReply)}</div>` : ""}
                   </div>
                   <div class="badges-col">
@@ -673,7 +683,7 @@
                   <div>
                     <div class="ticket-title">${escapeHtml(t.contentName)}</div>
                     <div class="ticket-meta">${escapeHtml(t.fileName)} &bull; ${escapeHtml(t.reviewedAt)}</div>
-                    <div class="actor-line">Uploaded by: ${escapeHtml(t.uploadedBy || session.user)}${t.reviewedBy ? ` &bull; QC: ${escapeHtml(t.reviewedBy)}` : ""}${t.resolvedBy ? ` &bull; Dev: ${escapeHtml(t.resolvedBy)}` : ""}</div>
+                    <div class="actor-line">Developer: ${escapeHtml(t.uploadedBy || session.user)}${t.reviewedBy ? ` &bull; QC: ${escapeHtml(t.reviewedBy)}` : ""}${t.resolvedBy ? ` &bull; Updated by: ${escapeHtml(t.resolvedBy)}` : ""}</div>
                   </div>
                   <span class="status-pill ${escapeHtml(t.devStatus)}">${escapeHtml(t.devStatus)}</span>
                 </div>
@@ -709,7 +719,7 @@
       if (!item) return;
       activeItemId = item.id;
       $("modalTitle").textContent = item.name;
-      $("modalMeta").textContent = `${item.fileName} • ${Number(item.sizeMb || 0).toFixed(1)} MB • Uploaded by ${item.uploadedBy || "Legacy Upload"}`;
+      $("modalMeta").textContent = `${item.fileName} • ${Number(item.sizeMb || 0).toFixed(1)} MB • Developer: ${item.uploadedBy || "Unassigned"}`;
       $("correctionText").value = item.correction || "";
       $("speedSelect").value = "1";
 
@@ -879,9 +889,9 @@
           queueId: item.id,
           contentName: item.name,
           fileName: item.fileName,
-          uploadedBy: item.uploadedBy || "",
+          uploadedBy: normEmail(item.uploadedBy),
           reviewedBy: session.user,
-          resolvedBy: item.resolvedBy || "",
+          resolvedBy: normEmail(item.resolvedBy),
           correction,
           reviewedAt,
           devStatus: "Action Required",
@@ -896,7 +906,7 @@
         activeTab = "reviewed";
         document.querySelectorAll("#qcWorkspace .tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === "reviewed"));
         await pullRemoteSync(false);
-        showToast("Review submitted — Re-watch anytime.");
+        showToast(`Sent correction to ${ticket.uploadedBy || "developer"}`);
       } finally {
         isSubmittingReview = false;
         $("reviewSubmitBtn").disabled = false;
