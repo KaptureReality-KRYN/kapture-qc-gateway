@@ -102,6 +102,7 @@
     .content-item:hover { border-color: var(--primary); }
     .content-title, .ticket-title { font-weight: 700; font-size: 0.95rem; }
     .content-meta, .ticket-meta { font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
+    .actor-line { margin-top: 6px; font-size: 0.78rem; color: #334155; font-weight: 600; }
     .dev-note-inline { margin-top: 8px; font-size: 0.82rem; color: #166534; background: #f0fdf4; border: 1px solid #bbf7d0; padding: 7px 10px; border-radius: 8px; }
 
     .badges-col { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -322,9 +323,7 @@
       POOL_LIMIT_MB: 3072
     };
 
-    const SESSION_KEY = "kapture_auth_session_v1";
-    const META_KEY = "kapture_qc_meta_v1";
-    const TICKETS_KEY = "kapture_dev_tickets_v1";
+    const SESSION_KEY = "kapture_auth_session_v2";
     const SFX_KEY = "kapture_sfx_enabled_v1";
     const DB_NAME = "kapture_qc_videos_db";
     const STORE_NAME = "videos";
@@ -338,16 +337,20 @@
     let isSubmittingReview = false;
     let lastSeenActionId = null;
     let sfxEnabled = localStorage.getItem(SFX_KEY) !== "false";
-    let items = dedupeById(JSON.parse(localStorage.getItem(META_KEY) || "[]"));
-    let tickets = dedupeById(JSON.parse(localStorage.getItem(TICKETS_KEY) || "[]"));
+    let items = [];
+    let tickets = [];
 
     const $ = (id) => document.getElementById(id);
     const getSession = () => {
       try {
         const s = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null");
-        if (!s) return null;
-        return { ...s, role: String(s.role || "").trim().toLowerCase() };
+        if (!s || !s.user) return null;
+        return { ...s, role: String(s.role || "").trim().toLowerCase(), user: String(s.user).trim().toLowerCase() };
       } catch (_) { return null; }
+    };
+    const scopeKey = (base) => {
+      const s = getSession();
+      return `${base}_${s ? s.user : "guest"}`;
     };
     const escapeHtml = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -401,7 +404,6 @@
         osc.stop(ctx.currentTime + duration);
       } catch (_) {}
     }
-
     const playClick = () => playTone(620, 0.035, "triangle", 0.035);
     const playPing = () => playTone(820, 0.16, "sine", 0.06);
 
@@ -419,9 +421,7 @@
     });
 
     document.addEventListener("click", (e) => {
-      if (e.target.closest("button, .content-item, .ts-chip, .tag-btn")) {
-        playClick();
-      }
+      if (e.target.closest("button, .content-item, .ts-chip, .tag-btn")) playClick();
     });
 
     async function apiPost(payload) {
@@ -446,12 +446,22 @@
     const getBlob = async (id) => { const db = await openDb(); return new Promise((r, j) => { const tx = db.transaction(STORE_NAME, "readonly"); const req = tx.objectStore(STORE_NAME).get(id); req.onsuccess = () => r(req.result || null); req.onerror = () => j(req.error); }); };
     const deleteBlob = async (id) => { const db = await openDb(); return new Promise((r, j) => { const tx = db.transaction(STORE_NAME, "readwrite"); tx.objectStore(STORE_NAME).delete(id); tx.oncomplete = r; tx.onerror = () => j(tx.error); }); };
 
+    function loadScopedCache() {
+      try {
+        items = dedupeById(JSON.parse(localStorage.getItem(scopeKey("kapture_qc_meta")) || "[]"));
+        tickets = dedupeById(JSON.parse(localStorage.getItem(scopeKey("kapture_dev_tickets")) || "[]"));
+      } catch (_) {
+        items = [];
+        tickets = [];
+      }
+    }
+
     function persistLocal(type = "SYNC") {
       items = dedupeById(items);
       tickets = dedupeById(tickets);
-      localStorage.setItem(META_KEY, JSON.stringify(items));
-      localStorage.setItem(TICKETS_KEY, JSON.stringify(tickets));
-      channel.postMessage({ type, at: Date.now() });
+      localStorage.setItem(scopeKey("kapture_qc_meta"), JSON.stringify(items));
+      localStorage.setItem(scopeKey("kapture_dev_tickets"), JSON.stringify(tickets));
+      channel.postMessage({ type, user: getSession()?.user || "", at: Date.now() });
     }
 
     function buildDeveloperFeed() {
@@ -469,11 +479,13 @@
           queueId: it.id,
           contentName: it.name,
           fileName: it.fileName,
+          uploadedBy: it.uploadedBy || "",
           correction: "Uploaded and waiting for QC review.",
           reviewedAt: "Pending QC",
           devStatus: "Pending QC",
           unread: false,
           devReply: "",
+          resolvedBy: "",
           isReviewedByQc: false
         }));
 
@@ -481,29 +493,44 @@
     }
 
     async function pullRemoteSync(notifyIfNew = false) {
+      const session = getSession();
+      if (!session) return;
       try {
-        const data = await apiPost({ action: "sync" });
+        const data = await apiPost({ action: "sync", user: session.user, role: session.role });
         if (!data || !data.ok) return;
-        const remoteItems = dedupeById(data.queue || items).map((it) => {
+
+        const remoteItems = dedupeById(data.queue || []).map((it) => {
           const localMatch = items.find((l) => String(l.id) === String(it.id));
           const evictedByDrive = Array.isArray(data.evictedIds) && it.driveFileId && data.evictedIds.includes(it.driveFileId);
           return {
             ...it,
+            uploadedBy: it.uploadedBy || localMatch?.uploadedBy || "",
+            reviewedBy: it.reviewedBy || localMatch?.reviewedBy || "",
+            resolvedBy: it.resolvedBy || localMatch?.resolvedBy || "",
             stored: evictedByDrive ? false : (localMatch ? Boolean(localMatch.stored) : Boolean(it.stored))
           };
         });
-        const nextTickets = dedupeById((data.tickets || tickets).map((t) => ({ ...t, devStatus: normalizeStatus(t.devStatus) })));
+
+        const nextTickets = dedupeById((data.tickets || []).map((t) => {
+          const localMatch = tickets.find((l) => String(l.id) === String(t.id));
+          return {
+            ...t,
+            devStatus: normalizeStatus(t.devStatus),
+            uploadedBy: t.uploadedBy || localMatch?.uploadedBy || "",
+            reviewedBy: t.reviewedBy || localMatch?.reviewedBy || "",
+            resolvedBy: t.resolvedBy || localMatch?.resolvedBy || ""
+          };
+        }));
+
         const newestAction = nextTickets.find((t) => t.devStatus === "Action Required");
         const newestId = newestAction ? `${newestAction.id}:${newestAction.correction}` : null;
 
         items = remoteItems;
         tickets = nextTickets;
-        localStorage.setItem(META_KEY, JSON.stringify(items));
-        localStorage.setItem(TICKETS_KEY, JSON.stringify(tickets));
+        persistLocal("REMOTE_SYNC");
         render();
 
-        const session = getSession();
-        if (notifyIfNew && session?.role === "developer" && newestId && newestId !== lastSeenActionId) {
+        if (notifyIfNew && session.role === "developer" && newestId && newestId !== lastSeenActionId) {
           $("liveBannerText").textContent = `New QC correction: ${newestAction.contentName}`;
           $("liveBanner").classList.add("show");
           playPing();
@@ -523,7 +550,6 @@
         alert("File exceeds the 3 GB limit.");
         return false;
       }
-      // FIFO eviction: oldest stored videos are removed first so total stays under 3 GB
       const chronological = [...items].reverse();
       for (const oldItem of chronological) {
         if (activePoolMb() + incomingMb <= CONFIG.POOL_LIMIT_MB) break;
@@ -545,6 +571,8 @@
       $("quotaWrap").style.display = session?.role === "qc" ? "flex" : "none";
       $("alertsBtn").style.display = session?.role === "developer" ? "inline-flex" : "none";
       if (!session) return;
+
+      loadScopedCache();
       $("sessionChip").textContent = `${session.label || session.role} • ${session.user}`;
       const newestAction = tickets.find((t) => t.devStatus === "Action Required");
       lastSeenActionId = newestAction ? `${newestAction.id}:${newestAction.correction}` : null;
@@ -565,7 +593,11 @@
         }
         const role = String(auth.role || "").trim().toLowerCase();
         $("loginError").classList.remove("show");
-        sessionStorage.setItem(SESSION_KEY, JSON.stringify({ role, label: auth.label || role, user: auth.user }));
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+          role,
+          label: auth.label || role,
+          user: String(auth.user || email).trim().toLowerCase()
+        }));
         applyView();
       } catch (err) {
         $("loginError").textContent = "Login request failed. Check Web App access.";
@@ -575,6 +607,8 @@
 
     $("logoutBtn").addEventListener("click", () => {
       sessionStorage.removeItem(SESSION_KEY);
+      items = [];
+      tickets = [];
       closeReview();
       applyView();
     });
@@ -603,12 +637,16 @@
               const linked = findLinkedTicket(item);
               const devState = normalizeStatus(linked?.devStatus || item.devStatus || "");
               const devReply = linked?.devReply || item.devReply || "";
+              const uploadedBy = item.uploadedBy || linked?.uploadedBy || "Unknown";
+              const reviewedBy = item.reviewedBy || linked?.reviewedBy || "";
+              const resolvedBy = linked?.resolvedBy || item.resolvedBy || "";
               const showDevBadge = String(item.status).toLowerCase() === "reviewed" && devState;
               return `
                 <div class="content-item" onclick="openReview('${escapeHtml(item.id)}')">
                   <div>
                     <div class="content-title">${escapeHtml(item.name)}</div>
                     <div class="content-meta">${escapeHtml(item.fileName)} &bull; ${Number(item.sizeMb || 0).toFixed(1)} MB${item.stored ? "" : " &bull; Archive/Drive"}</div>
+                    <div class="actor-line">Uploaded by: ${escapeHtml(uploadedBy)}${reviewedBy ? ` &bull; Reviewed by: ${escapeHtml(reviewedBy)}` : ""}${resolvedBy ? ` &bull; Updated by: ${escapeHtml(resolvedBy)}` : ""}</div>
                     ${devReply ? `<div class="dev-note-inline">Developer Note: ${escapeHtml(devReply)}</div>` : ""}
                   </div>
                   <div class="badges-col">
@@ -633,6 +671,7 @@
                   <div>
                     <div class="ticket-title">${escapeHtml(t.contentName)}</div>
                     <div class="ticket-meta">${escapeHtml(t.fileName)} &bull; ${escapeHtml(t.reviewedAt)}</div>
+                    <div class="actor-line">Uploaded by: ${escapeHtml(t.uploadedBy || "Unknown")}${t.reviewedBy ? ` &bull; QC: ${escapeHtml(t.reviewedBy)}` : ""}${t.resolvedBy ? ` &bull; Dev: ${escapeHtml(t.resolvedBy)}` : ""}</div>
                   </div>
                   <span class="status-pill ${escapeHtml(t.devStatus)}">${escapeHtml(t.devStatus)}</span>
                 </div>
@@ -668,7 +707,7 @@
       if (!item) return;
       activeItemId = item.id;
       $("modalTitle").textContent = item.name;
-      $("modalMeta").textContent = `${item.fileName} • ${Number(item.sizeMb || 0).toFixed(1)} MB`;
+      $("modalMeta").textContent = `${item.fileName} • ${Number(item.sizeMb || 0).toFixed(1)} MB • Uploaded by ${item.uploadedBy || "Unknown"}`;
       $("correctionText").value = item.correction || "";
       $("speedSelect").value = "1";
 
@@ -682,13 +721,8 @@
 
       if (currentVideoUrl) URL.revokeObjectURL(currentVideoUrl);
       const blob = await getBlob(item.id);
-      if (blob) {
-        currentVideoUrl = URL.createObjectURL(blob);
-        $("reviewVideo").src = currentVideoUrl;
-      } else {
-        $("reviewVideo").removeAttribute("src");
-        $("reviewVideo").load();
-      }
+      if (blob) { currentVideoUrl = URL.createObjectURL(blob); $("reviewVideo").src = currentVideoUrl; }
+      else { $("reviewVideo").removeAttribute("src"); $("reviewVideo").load(); }
       refreshTimestampChips();
       $("reviewModal").classList.add("open");
     }
@@ -761,9 +795,10 @@
     $("uploadForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (isUploading) return;
+      const session = getSession();
       const file = fileInput.files[0];
       const name = $("contentName").value.trim();
-      if (!file || !name) return;
+      if (!session || !file || !name) return;
 
       const sizeMb = file.size / (1024 * 1024);
       if (!(await ensureQuotaSpace(sizeMb))) return;
@@ -785,6 +820,9 @@
           sizeMb,
           sizeBytes: file.size,
           driveFileId: $("driveFileId").value.trim(),
+          uploadedBy: session.user,
+          reviewedBy: "",
+          resolvedBy: "",
           status: "pending",
           stored: true,
           correction: "",
@@ -794,10 +832,10 @@
         };
         items.unshift(item);
         persistLocal("NEW_UPLOAD");
-        await apiPost({ action: "uploadMeta", folderId: CONFIG.DRIVE_FOLDER_ID, item });
+        await apiPost({ action: "uploadMeta", folderId: CONFIG.DRIVE_FOLDER_ID, actor: session.user, item });
 
         setUploadProgress(100, "Uploaded — Completed", true);
-        showToast(`Uploaded "${name}" — Pending QC`);
+        showToast(`Uploaded "${name}" by ${session.user}`);
         resetUploadFormCompletely();
         await pullRemoteSync(false);
       } catch (err) {
@@ -813,8 +851,9 @@
     $("correctionForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (isSubmittingReview) return;
+      const session = getSession();
       const item = items.find((x) => String(x.id) === String(activeItemId));
-      if (!item) return;
+      if (!session || !item) return;
 
       isSubmittingReview = true;
       $("reviewSubmitBtn").disabled = true;
@@ -829,15 +868,18 @@
 
         item.status = "reviewed";
         item.correction = correction;
+        item.reviewedBy = session.user;
         item.ticketId = ticketId;
         item.devStatus = "Action Required";
-        // Keep local video blob until FIFO 3 GB eviction removes it so QC can re-watch & add corrections
 
         const ticket = {
           id: ticketId,
           queueId: item.id,
           contentName: item.name,
           fileName: item.fileName,
+          uploadedBy: item.uploadedBy || "",
+          reviewedBy: session.user,
+          resolvedBy: item.resolvedBy || "",
           correction,
           reviewedAt,
           devStatus: "Action Required",
@@ -846,7 +888,7 @@
         };
         tickets = [ticket, ...tickets.filter((t) => String(t.id) !== String(ticketId))];
         persistLocal("DEV_CORRECTION");
-        await apiPost({ action: "submitReview", item, ticket });
+        await apiPost({ action: "submitReview", actor: session.user, item, ticket });
 
         closeReview();
         activeTab = "reviewed";
@@ -861,24 +903,27 @@
     });
 
     async function setStatus(id, status) {
+      const session = getSession();
       const t = tickets.find((x) => String(x.id) === String(id));
-      if (!t) return;
+      if (!session || !t) return;
       const replyEl = document.getElementById(`reply-${id}`);
       t.devReply = replyEl ? replyEl.value.trim() : (t.devReply || "");
       t.devStatus = status;
+      t.resolvedBy = session.user;
       t.unread = false;
 
       items.forEach((it) => {
         if ((t.queueId && String(it.id) === String(t.queueId)) || (it.name === t.contentName && it.fileName === t.fileName)) {
           it.devStatus = status;
           it.devReply = t.devReply;
+          it.resolvedBy = session.user;
         }
       });
 
       persistLocal("DEV_STATUS_UPDATED");
-      await apiPost({ action: "updateTicket", ticket: t });
+      await apiPost({ action: "updateTicket", actor: session.user, ticket: t });
       render();
-      showToast(`Marked as ${status} — QC synced.`);
+      showToast(`Marked as ${status} by ${session.user}`);
     }
 
     document.querySelectorAll("#qcWorkspace .tab").forEach((tab) => tab.addEventListener("click", () => {
@@ -895,7 +940,7 @@
       render();
     }));
 
-    $("alertsBtn").addEventListener("click", async () => {
+    $("alertsBtn").addEventListener("click", () => {
       tickets.forEach((t) => (t.unread = false));
       persistLocal("DEV_STATUS_UPDATED");
       $("liveBanner").classList.remove("show");
@@ -905,9 +950,10 @@
     $("closeModal").addEventListener("click", closeReview);
     $("reviewModal").addEventListener("click", (e) => { if (e.target === $("reviewModal")) closeReview(); });
 
-    channel.onmessage = () => {
-      items = dedupeById(JSON.parse(localStorage.getItem(META_KEY) || "[]"));
-      tickets = dedupeById(JSON.parse(localStorage.getItem(TICKETS_KEY) || "[]"));
+    channel.onmessage = (ev) => {
+      const currentUser = getSession()?.user || "";
+      if (ev.data?.user && ev.data.user !== currentUser) return;
+      loadScopedCache();
       render();
     };
 
