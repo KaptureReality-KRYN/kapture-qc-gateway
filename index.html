@@ -305,7 +305,7 @@
         .split(/\s+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(" ");
     };
     const formatTime = (sec) => { const t = Math.max(0, Math.floor(sec || 0)); return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
-    const showToast = (msg) => { const el = $("toast"); el.textContent = msg; el.classList.add("show"); clearTimeout(showToast._t); showToast._t = setTimeout(() => el.classList.remove("show"), 3200); };
+    const showToast = (msg) => { const el = $("toast"); el.textContent = msg; el.classList.add("show"); clearTimeout(showToast._t); showToast._t = setTimeout(() => el.classList.remove("show"), 4200); };
 
     function playClick() {
       if (!sfxEnabled) return;
@@ -626,7 +626,6 @@
       delete $("videoLoader").dataset.progressText;
       startVideoLoader("Loading video for QC playback...", `Checking cache for ${item.fileName || "video"}`);
 
-      // 1) Local IndexedDB blob (instant)
       const localBlob = await getBlob(item.id);
       if (localBlob) {
         stopVideoLoader();
@@ -641,7 +640,6 @@
         return;
       }
 
-      // 2) Direct Drive API alt=media stream (skips /preview transcoding wait)
       try {
         const s = getSession();
         const token = await requestDriveToken(s?.user || "", forceAuth);
@@ -799,11 +797,14 @@
         showToast(res?.error || "Revoke failed");
         return;
       }
-      if (Array.isArray(res.deleteErrors) && res.deleteErrors.length && !(res.deletedIds && res.deletedIds.length)) {
-        const firstErr = res.deleteErrors[0];
-        showToast(firstErr?.error || "Queue removed, but Drive delete failed");
-      } else if (Array.isArray(res.trashedFallbackIds) && res.trashedFallbackIds.length) {
-        showToast("Submission revoked & moved to Bin (cross-account permanent delete blocked by Drive)");
+      const deletedCount = Array.isArray(res.deletedIds) ? res.deletedIds.length : 0;
+      const fallbackCount = Array.isArray(res.trashedFallbackIds) ? res.trashedFallbackIds.length : 0;
+      const errCount = Array.isArray(res.deleteErrors) ? res.deleteErrors.length : 0;
+
+      if (errCount > 0 && deletedCount === 0) {
+        showToast("Queue removed. Cross-account Drive delete blocked by owner permissions.");
+      } else if (fallbackCount > 0) {
+        showToast("Submission revoked & moved to Bin (My Drive cross-account rule)");
       } else {
         showToast("Submission revoked & Drive file permanently deleted");
       }
