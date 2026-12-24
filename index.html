@@ -80,6 +80,7 @@
     .pill.reviewed, .status-pill.Resolved { background: var(--green-bg); color: var(--green-text); }
     .status-pill.Action\ Required { background: var(--accent-soft); color: var(--accent); }
     .status-pill.In\ Progress { background: var(--amber-bg); color: var(--amber-text); }
+    .status-pill.Video\ Deleted { background: var(--danger-bg); color: var(--danger-text); }
     .ticket-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
     .correction-box { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); font-size: 0.89rem; white-space: pre-wrap; }
     .ticket-actions { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -192,6 +193,7 @@
           <button class="tab dev-tab" data-filter="Action Required" type="button">Action Required <span class="count-badge blue" id="unreadBadge" style="display:none;">0</span></button>
           <button class="tab dev-tab" data-filter="In Progress" type="button">In Progress</button>
           <button class="tab dev-tab" data-filter="Resolved" type="button">Resolved</button>
+          <button class="tab dev-tab" data-filter="Video Deleted" type="button">Video Deleted</button>
         </div>
         <div class="tickets" id="ticketList"></div>
       </section>
@@ -475,16 +477,28 @@
         $("devAlertBanner").classList.toggle("show", unreadCount > 0);
         $("devAlertText").textContent = `You have ${unreadCount} unread QC review update(s).`;
 
+        const queueIds = new Set(items.map((it) => String(it.id)));
         const ticketMap = new Map(tickets.map((t) => [String(t.queueId || t.id), t]));
-        const feed = items.map((it) => {
+        const queueFeed = items.map((it) => {
           const t = ticketMap.get(String(it.id));
           return {
             id: t?.id || it.id, queueId: it.id, contentName: it.name, fileName: it.fileName,
             uploadedBy: it.uploadedBy, correction: t?.correction || "Uploaded and waiting for QC review.",
             reviewedAt: t?.reviewedAt || "Pending QC", devStatus: t?.devStatus || "Pending QC",
-            devReply: t?.devReply || "", isReviewed: Boolean(t)
+            devReply: t?.devReply || "", isReviewed: Boolean(t), isDeleted: false
           };
-        }).filter((row) => activeFilter === "all" ? true : row.devStatus === activeFilter);
+        });
+        const deletedFeed = tickets
+          .filter((t) => !queueIds.has(String(t.queueId || t.id)))
+          .map((t) => ({
+            id: t.id, queueId: t.queueId || t.id, contentName: t.contentName, fileName: t.fileName,
+            uploadedBy: t.uploadedBy, correction: t.correction || "[Video deleted by QC]",
+            reviewedAt: t.reviewedAt || "Deleted", devStatus: t.devStatus || "Video Deleted",
+            devReply: t.devReply || "", isReviewed: false, isDeleted: true
+          }));
+
+        const feed = [...queueFeed, ...deletedFeed]
+          .filter((row) => activeFilter === "all" ? true : row.devStatus === activeFilter);
 
         $("ticketList").innerHTML = feed.length ? feed.map((t) => `
           <div class="ticket">
@@ -498,7 +512,9 @@
             </div>
             <div class="correction-box">${escapeHtml(t.correction)}</div>
             <div class="ticket-actions">
-              ${t.isReviewed ? `
+              ${t.isDeleted ? `
+                <span class="ticket-meta">Video removed from QC queue; details kept for reference.</span>
+              ` : t.isReviewed ? `
                 <input class="reply" id="reply-${escapeHtml(t.id)}" type="text" value="${escapeHtml(t.devReply)}" placeholder="Optional fix note..." />
                 <button class="btn" type="button" onclick="setStatus('${escapeHtml(t.id)}', '${escapeHtml(t.queueId)}', '${escapeHtml(t.contentName)}', '${escapeHtml(t.fileName)}', 'In Progress')">In Progress</button>
                 <button class="btn btn-ok" type="button" onclick="setStatus('${escapeHtml(t.id)}', '${escapeHtml(t.queueId)}', '${escapeHtml(t.contentName)}', '${escapeHtml(t.fileName)}', 'Resolved')">Resolved</button>
@@ -824,11 +840,11 @@
         const mode = await handleDriveFallbackAfterAction(res, item.driveFileId, s?.user || "");
         closeReview();
         if (mode === "trashed_owner" || mode === "trashed_server") {
-          showToast("Video deleted & moved to Bin");
+          showToast("Video deleted & moved to Bin; details kept for developer");
         } else if (mode === "owner_blocked") {
-          showToast("Removed from portal. File owner must move Drive copy to Bin.");
+          showToast("Removed from queue; details kept. Drive owner must Bin the file.");
         } else {
-          showToast("Video deleted from Drive");
+          showToast("Video deleted from Drive; details kept for developer");
         }
         await pullRemoteSync();
       } finally {
