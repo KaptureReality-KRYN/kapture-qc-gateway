@@ -155,7 +155,7 @@
     <div class="dev-layout">
       <section class="card">
         <h2>Upload VR Content</h2>
-        <p class="card-sub">Up to 500 MB per video. Multipart upload directly into Cloudflare R2.</p>
+        <p class="card-sub">Up to 500 MB per video. Fast parallel multipart upload to Cloudflare R2.</p>
         <form id="uploadForm">
           <div class="field"><label for="contentName">Content Name</label><input id="contentName" type="text" required /></div>
           <div class="field">
@@ -163,7 +163,7 @@
             <label class="dropzone" id="dropzone" for="videoFile">
               <input id="videoFile" type="file" accept="video/*" required />
               <div id="fileLabel" style="font-weight:600;">Select or drop a VR video</div>
-              <div class="drop-hint">Limit: 500 MB per file</div>
+              <div class="drop-hint">Limit: 500 MB per file • Do not refresh while uploading</div>
             </label>
             <div class="size-warn" id="sizeWarn">File exceeds 500 MB! Please reduce the file size before uploading.</div>
           </div>
@@ -264,6 +264,7 @@
     const STORE_NAME = "videos";
 
     let activeTab = "pending", activeFilter = "all", activeItemId = null, currentVideoUrl = null;
+    let isUploading = false;
     let sfxEnabled = localStorage.getItem(SFX_KEY) !== "false";
     let items = [], tickets = [];
 
@@ -285,6 +286,12 @@
     };
     const formatTime = (sec) => { const t = Math.max(0, Math.floor(sec || 0)); return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
     const showToast = (msg) => { const el = $("toast"); el.textContent = msg; el.classList.add("show"); clearTimeout(showToast._t); showToast._t = setTimeout(() => el.classList.remove("show"), 4200); };
+
+    window.addEventListener("beforeunload", (e) => {
+      if (!isUploading) return;
+      e.preventDefault();
+      e.returnValue = "";
+    });
 
     function playClick() {
       if (!sfxEnabled) return;
@@ -358,36 +365,45 @@
         throw new Error(created.error || `Multipart init failed (${createRes.status})`);
       }
 
-      const chunkSize = 10 * 1024 * 1024;
+      const chunkSize = 25 * 1024 * 1024;
+      const concurrency = 3;
       const totalParts = Math.ceil(file.size / chunkSize);
-      const parts = [];
+      const parts = new Array(totalParts);
+      let completedBytes = 0;
+      let nextPart = 1;
 
       try {
-        for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
-          const start = (partNumber - 1) * chunkSize;
-          const end = Math.min(file.size, start + chunkSize);
-          const blobSlice = file.slice(start, end);
+        async function worker() {
+          while (nextPart <= totalParts) {
+            const partNumber = nextPart++;
+            const start = (partNumber - 1) * chunkSize;
+            const end = Math.min(file.size, start + chunkSize);
+            const blobSlice = file.slice(start, end);
 
-          const partRes = await fetch(`${base}/upload/part`, {
-            method: "PUT",
-            headers: {
-              "Content-Type": "application/octet-stream",
-              "X-Key": created.key,
-              "X-Upload-Id": created.uploadId,
-              "X-Part-Number": String(partNumber),
-              ...(CONFIG.R2_UPLOAD_KEY ? { "X-QC-Key": CONFIG.R2_UPLOAD_KEY } : {})
-            },
-            body: blobSlice
-          });
-          const partData = await partRes.json().catch(() => ({}));
-          if (!partRes.ok || !partData.ok) {
-            throw new Error(partData.error || `Part ${partNumber} failed (${partRes.status})`);
+            const partRes = await fetch(`${base}/upload/part`, {
+              method: "PUT",
+              headers: {
+                "Content-Type": "application/octet-stream",
+                "X-Key": created.key,
+                "X-Upload-Id": created.uploadId,
+                "X-Part-Number": String(partNumber),
+                ...(CONFIG.R2_UPLOAD_KEY ? { "X-QC-Key": CONFIG.R2_UPLOAD_KEY } : {})
+              },
+              body: blobSlice
+            });
+            const partData = await partRes.json().catch(() => ({}));
+            if (!partRes.ok || !partData.ok) {
+              throw new Error(partData.error || `Part ${partNumber} failed (${partRes.status})`);
+            }
+
+            parts[partNumber - 1] = { partNumber, etag: partData.etag };
+            completedBytes += (end - start);
+            const pct = Math.min(99, Math.round((completedBytes / file.size) * 100));
+            setProgress(pct, `Uploading to R2 (${(completedBytes / 1048576).toFixed(1)} / ${(file.size / 1048576).toFixed(1)} MB)...`, false);
           }
-
-          parts.push({ partNumber, etag: partData.etag });
-          const pct = Math.min(99, Math.round((end / file.size) * 100));
-          setProgress(pct, `Uploading to R2 (${(end / 1048576).toFixed(1)} / ${(file.size / 1048576).toFixed(1)} MB)...`, false);
         }
+
+        await Promise.all(Array.from({ length: Math.min(concurrency, totalParts) }, worker));
 
         const completeRes = await fetch(`${base}/upload/complete`, {
           method: "POST",
@@ -645,8 +661,9 @@
       const name = $("contentName").value.trim();
       if (!s || !file || !name || !validateFileSize(file)) return;
 
+      isUploading = true;
       $("uploadSubmitBtn").disabled = true;
-      setProgress(1, "Starting R2 multipart upload...", false);
+      setProgress(1, "Starting R2 parallel upload...", false);
 
       try {
         const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
@@ -669,6 +686,7 @@
         setProgress(0, err.message || "Upload failed", false);
         showToast(err.message || "Upload failed");
       } finally {
+        isUploading = false;
         $("uploadSubmitBtn").disabled = false;
       }
     });
@@ -744,7 +762,7 @@
     document.querySelectorAll("#devWorkspace .tab").forEach((t) => t.addEventListener("click", () => { document.querySelectorAll("#devWorkspace .tab").forEach((x) => x.classList.remove("active")); t.classList.add("active"); activeFilter = t.dataset.filter; render(); }));
     $("closeModal").addEventListener("click", closeReview);
 
-    setInterval(() => { if (getSession()) pullRemoteSync(); }, 15000);
+    setInterval(() => { if (getSession() && !isUploading) pullRemoteSync(); }, 15000);
     applyView();
   </script>
 </body>
