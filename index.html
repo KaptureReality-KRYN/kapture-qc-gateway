@@ -93,6 +93,12 @@
     .modal-head { padding: 16px 20px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
     .modal-body { padding: 20px; overflow-y: auto; }
     video, iframe.drive-frame { width: 100%; height: 390px; border: 0; border-radius: 12px; background: #0b0f14; margin-bottom: 10px; }
+    .video-loader-box { display: none; width: 100%; height: 390px; border-radius: 12px; background: #0b0f14; color: #f8fafc; margin-bottom: 10px; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+    .video-loader-box.show { display: flex; }
+    .spinner { width: 46px; height: 46px; border: 4px solid rgba(255, 255, 255, 0.18); border-top-color: #2dd4bf; border-radius: 999px; animation: spin 0.85s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .video-loader-title { font-size: 0.96rem; font-weight: 700; }
+    .video-loader-sub { font-size: 0.82rem; color: #cbd5e1; max-width: 440px; }
     .player-status { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; font-size: 0.8rem; color: var(--muted); }
     .player-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
     .time-group { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; }
@@ -217,6 +223,11 @@
           <span id="playbackSourceLabel">Loading video...</span>
           <button class="btn btn-sm" id="authDriveBtn" type="button" style="display:none;">Connect Drive for Instant Stream</button>
         </div>
+        <div class="video-loader-box" id="videoLoader">
+          <div class="spinner" aria-hidden="true"></div>
+          <div class="video-loader-title" id="videoLoaderTitle">Loading video from Google Drive...</div>
+          <div class="video-loader-sub" id="videoLoaderSub">Please keep this window open while the video prepares for QC playback.</div>
+        </div>
         <video id="reviewVideo" controls playsinline preload="metadata" style="display:none;"></video>
         <iframe id="driveFrame" class="drive-frame" allow="autoplay" style="display:none;"></iframe>
         <div id="noPreviewMsg" class="empty" style="display:none;margin-bottom:12px;">No Drive video available for preview.</div>
@@ -273,7 +284,7 @@
     const STORE_NAME = "videos";
 
     let activeTab = "pending", activeFilter = "all", activeItemId = null, activeItemObj = null;
-    let currentVideoUrl = null, googleAccessToken = null;
+    let currentVideoUrl = null, googleAccessToken = null, loaderTimer = null, streamAbortController = null;
     let sfxEnabled = localStorage.getItem(SFX_KEY) !== "false";
     let items = [], tickets = [];
 
@@ -529,7 +540,29 @@
       return formatted;
     }
 
+    function stopVideoLoader() {
+      if (loaderTimer) { clearInterval(loaderTimer); loaderTimer = null; }
+      $("videoLoader").classList.remove("show");
+    }
+
+    function startVideoLoader(title, baseSub) {
+      stopVideoLoader();
+      $("reviewVideo").style.display = "none";
+      $("driveFrame").style.display = "none";
+      $("noPreviewMsg").style.display = "none";
+      $("videoLoaderTitle").textContent = title;
+      $("videoLoaderSub").textContent = baseSub;
+      $("videoLoader").classList.add("show");
+      const startedAt = Date.now();
+      loaderTimer = setInterval(() => {
+        const sec = Math.floor((Date.now() - startedAt) / 1000);
+        const currentSub = $("videoLoader").dataset.progressText || baseSub;
+        $("videoLoaderSub").textContent = `${currentSub} • Elapsed: ${formatTime(sec)}`;
+      }, 1000);
+    }
+
     function showDriveEmbed(driveFileId) {
+      stopVideoLoader();
       $("reviewVideo").style.display = "none";
       $("noPreviewMsg").style.display = "none";
       $("driveFrame").src = `https://drive.google.com/file/d/${encodeURIComponent(driveFileId)}/preview`;
@@ -537,9 +570,50 @@
       $("playbackSourceLabel").textContent = "Fallback: Drive Embed Preview (if processing message shows, use Download or Connect Drive)";
     }
 
+    async function fetchDriveBlobWithProgress(driveFileId, token, expectedMb) {
+      if (streamAbortController) streamAbortController.abort();
+      streamAbortController = new AbortController();
+
+      const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}?alt=media`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: streamAbortController.signal
+      });
+      if (!res.ok) throw new Error(`Drive stream ${res.status}`);
+
+      const totalBytes = Number(res.headers.get("Content-Length") || 0) || (Number(expectedMb || 0) * 1048576);
+      if (!res.body || typeof res.body.getReader !== "function") {
+        return await res.blob();
+      }
+
+      const reader = res.body.getReader();
+      const chunks = [];
+      let received = 0;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.length;
+        const recMb = (received / 1048576).toFixed(1);
+        if (totalBytes > 0) {
+          const pct = Math.min(99, Math.round((received / totalBytes) * 100));
+          const totMb = (totalBytes / 1048576).toFixed(1);
+          $("videoLoader").dataset.progressText = `Loading video from Google Drive (${recMb} / ${totMb} MB • ${pct}%)`;
+          $("playbackSourceLabel").textContent = `Streaming from Drive: ${recMb} / ${totMb} MB (${pct}%)`;
+        } else {
+          $("videoLoader").dataset.progressText = `Loading video from Google Drive (${recMb} MB downloaded)`;
+          $("playbackSourceLabel").textContent = `Streaming from Drive: ${recMb} MB`;
+        }
+      }
+
+      const mime = res.headers.get("Content-Type") || "video/mp4";
+      return new Blob(chunks, { type: mime });
+    }
+
     async function loadInstantDriveVideo(item, forceAuth = false) {
       const driveFileId = String(item.driveFileId || "").trim();
       if (!driveFileId) {
+        stopVideoLoader();
         $("noPreviewMsg").style.display = "block";
         $("playbackSourceLabel").textContent = "No Drive video available.";
         return;
@@ -549,9 +623,13 @@
       $("directDownloadLink").style.display = "inline-flex";
       $("switchPreviewBtn").style.display = "inline-flex";
 
+      delete $("videoLoader").dataset.progressText;
+      startVideoLoader("Loading video for QC playback...", `Checking cache for ${item.fileName || "video"}`);
+
       // 1) Local IndexedDB blob (instant)
       const localBlob = await getBlob(item.id);
       if (localBlob) {
+        stopVideoLoader();
         if (currentVideoUrl) URL.revokeObjectURL(currentVideoUrl);
         currentVideoUrl = URL.createObjectURL(localBlob);
         $("driveFrame").style.display = "none";
@@ -567,12 +645,10 @@
       try {
         const s = getSession();
         const token = await requestDriveToken(s?.user || "", forceAuth);
+        $("videoLoader").dataset.progressText = `Streaming ${Number(item.sizeMb || 0).toFixed(1)} MB directly from Google Drive...`;
         $("playbackSourceLabel").textContent = "Streaming directly from Google Drive...";
-        const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}?alt=media`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (!res.ok) throw new Error(`Drive stream ${res.status}`);
-        const blob = await res.blob();
+        const blob = await fetchDriveBlobWithProgress(driveFileId, token, item.sizeMb);
+        stopVideoLoader();
         if (currentVideoUrl) URL.revokeObjectURL(currentVideoUrl);
         currentVideoUrl = URL.createObjectURL(blob);
         $("driveFrame").style.display = "none";
@@ -581,7 +657,8 @@
         $("reviewVideo").style.display = "block";
         $("playbackSourceLabel").textContent = "Instant Drive Stream (No transcoding wait)";
         $("authDriveBtn").style.display = "none";
-      } catch (_) {
+      } catch (err) {
+        if (err?.name === "AbortError") return;
         $("authDriveBtn").style.display = "inline-flex";
         showDriveEmbed(driveFileId);
       }
@@ -620,6 +697,8 @@
     });
 
     function closeReview() {
+      if (streamAbortController) { streamAbortController.abort(); streamAbortController = null; }
+      stopVideoLoader();
       $("reviewModal").classList.remove("open");
       $("reviewVideo").pause(); $("driveFrame").src = "";
       if (currentVideoUrl) { URL.revokeObjectURL(currentVideoUrl); currentVideoUrl = null; }
