@@ -749,8 +749,12 @@
         const res = await apiPost({ action: "uploadMeta", folderId: CONFIG.DRIVE_FOLDER_ID, actor: s.user, item });
         if (!res?.ok) throw new Error(res?.error || "Sheet sync failed.");
 
+        if (Array.isArray(res.evictedIds) && res.evictedIds.length) {
+          showToast(`3 GB FIFO: ${res.evictedIds.length} old video(s) moved to Trash`);
+        } else {
+          showToast("Uploaded to Drive & sent to QC");
+        }
         $("uploadForm").reset(); $("fileLabel").textContent = "Select or drop a VR video";
-        showToast("Uploaded to Drive & sent to QC");
         await pullRemoteSync();
       } catch (err) {
         setProgress(0, err.message || "Upload failed", false);
@@ -787,8 +791,17 @@
 
     async function revokeSubmission(queueId) {
       const s = getSession();
-      await apiPost({ action: "revokeSubmission", queueId, actor: s?.user || "" });
-      showToast("Submission revoked"); await pullRemoteSync();
+      const res = await apiPost({ action: "revokeSubmission", queueId, actor: s?.user || "" });
+      if (!res?.ok) {
+        showToast(res?.error || "Revoke failed");
+        return;
+      }
+      if (Array.isArray(res.trashErrors) && res.trashErrors.length && !(res.trashedIds && res.trashedIds.length)) {
+        showToast("Queue removed, but Drive trash needed permission — check Apps Script execution log");
+      } else {
+        showToast("Submission revoked & Drive file moved to Trash");
+      }
+      await pullRemoteSync();
     }
 
     async function setStatus(id, queueId, contentName, fileName, devStatus) {
