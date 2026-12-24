@@ -790,23 +790,54 @@
       closeReview(); showToast("Review revoked"); await pullRemoteSync();
     });
 
+    async function trashDriveFileWithOwnerToken(driveFileId, loginHint) {
+      const token = await requestDriveToken(loginHint || "", false);
+      const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ trashed: true })
+      });
+      if (!res.ok) throw new Error(`Drive trash failed (${res.status})`);
+    }
+
     async function revokeSubmission(queueId) {
       const s = getSession();
+      const targetItem = items.find((x) => String(x.id) === String(queueId));
       const res = await apiPost({ action: "revokeSubmission", queueId, actor: s?.user || "" });
       if (!res?.ok) {
         showToast(res?.error || "Revoke failed");
         return;
       }
+
       const deletedCount = Array.isArray(res.deletedIds) ? res.deletedIds.length : 0;
       const fallbackCount = Array.isArray(res.trashedFallbackIds) ? res.trashedFallbackIds.length : 0;
-      const errCount = Array.isArray(res.deleteErrors) ? res.deleteErrors.length : 0;
+      const errList = Array.isArray(res.deleteErrors) ? res.deleteErrors : [];
+      const fallbackIds = Array.from(new Set([
+        ...errList.map((e) => e && e.id).filter(Boolean),
+        ...(Array.isArray(res.revokedDriveIds) ? res.revokedDriveIds : []),
+        targetItem?.driveFileId
+      ].filter(Boolean)));
 
-      if (errCount > 0 && deletedCount === 0) {
-        showToast("Queue removed. Cross-account Drive delete blocked by owner permissions.");
+      if (errList.length > 0 && deletedCount === 0 && fallbackIds.length) {
+        let trashedByUser = 0;
+        for (const fileId of fallbackIds) {
+          try {
+            await trashDriveFileWithOwnerToken(fileId, s?.user || "");
+            trashedByUser++;
+          } catch (_) {}
+        }
+        if (trashedByUser > 0) {
+          showToast("Submission revoked & moved to Bin (owner token)");
+        } else {
+          showToast("Queue removed. File owner must move it to Bin.");
+        }
       } else if (fallbackCount > 0) {
-        showToast("Submission revoked & moved to Bin (My Drive cross-account rule)");
+        showToast("Submission revoked & moved to Bin");
       } else {
-        showToast("Submission revoked & Drive file permanently deleted");
+        showToast("Submission revoked & Drive file removed");
       }
       await pullRemoteSync();
     }
