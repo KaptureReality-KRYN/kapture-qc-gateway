@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Kapture Reality — VR QC Portal</title>
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     :root {
       --bg: #f4f6fa; --surface: #ffffff; --surface-2: #f8fafc; --text: #0f172a; --muted: #64748b;
@@ -91,13 +90,7 @@
     .modal { width: 100%; max-width: 880px; background: var(--surface); border-radius: 16px; overflow: hidden; max-height: 92vh; display: flex; flex-direction: column; }
     .modal-head { padding: 16px 20px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
     .modal-body { padding: 20px; overflow-y: auto; }
-    video, iframe.drive-frame { width: 100%; height: 390px; border: 0; border-radius: 12px; background: #0b0f14; margin-bottom: 10px; }
-    .video-loader-box { display: none; width: 100%; height: 390px; border-radius: 12px; background: #0b0f14; color: #f8fafc; margin-bottom: 10px; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
-    .video-loader-box.show { display: flex; }
-    .spinner { width: 46px; height: 46px; border: 4px solid rgba(255, 255, 255, 0.18); border-top-color: #2dd4bf; border-radius: 999px; animation: spin 0.85s linear infinite; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    .video-loader-title { font-size: 0.96rem; font-weight: 700; }
-    .video-loader-sub { font-size: 0.82rem; color: #cbd5e1; max-width: 440px; }
+    video { width: 100%; height: 390px; border: 0; border-radius: 12px; background: #0b0f14; margin-bottom: 10px; }
     .player-status { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; font-size: 0.8rem; color: var(--muted); }
     .player-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
     .time-group { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; }
@@ -119,7 +112,7 @@
         </div>
         <div class="portal-meta">
           <h1>VR QC Portal</h1>
-          <p>Max 500 MB per video • Direct Drive Resumable Upload</p>
+          <p>Max 500 MB per video • Cloudflare R2 Storage &amp; Streaming</p>
         </div>
       </div>
       <div class="header-actions">
@@ -162,7 +155,7 @@
     <div class="dev-layout">
       <section class="card">
         <h2>Upload VR Content</h2>
-        <p class="card-sub">Up to 500 MB per video. Uploads directly into VR_QC_Staging Drive folder.</p>
+        <p class="card-sub">Up to 500 MB per video. Uploads directly into Cloudflare R2.</p>
         <form id="uploadForm">
           <div class="field"><label for="contentName">Content Name</label><input id="contentName" type="text" required /></div>
           <div class="field">
@@ -209,7 +202,6 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <a class="btn btn-sm" id="directDownloadLink" href="#" target="_blank" rel="noopener" style="display:none;">Download Video</a>
-          <button class="btn btn-sm" id="switchPreviewBtn" type="button" style="display:none;">Try Drive Embed</button>
           <button class="btn btn-danger btn-sm" id="revokeReviewBtn" type="button" style="display:none;">Revoke Review</button>
           <button class="btn btn-danger btn-sm" id="deleteContentBtn" type="button">Delete Video</button>
           <button class="btn btn-sm" id="closeModal" type="button">Close</button>
@@ -218,16 +210,9 @@
       <div class="modal-body">
         <div class="player-status">
           <span id="playbackSourceLabel">Loading video...</span>
-          <button class="btn btn-sm" id="authDriveBtn" type="button" style="display:none;">Connect Drive for Instant Stream</button>
-        </div>
-        <div class="video-loader-box" id="videoLoader">
-          <div class="spinner" aria-hidden="true"></div>
-          <div class="video-loader-title" id="videoLoaderTitle">Loading video from Google Drive...</div>
-          <div class="video-loader-sub" id="videoLoaderSub">Please keep this window open while the video prepares for QC playback.</div>
         </div>
         <video id="reviewVideo" controls playsinline preload="metadata" style="display:none;"></video>
-        <iframe id="driveFrame" class="drive-frame" allow="autoplay" style="display:none;"></iframe>
-        <div id="noPreviewMsg" class="empty" style="display:none;margin-bottom:12px;">No Drive video available for preview.</div>
+        <div id="noPreviewMsg" class="empty" style="display:none;margin-bottom:12px;">No R2 video available for preview.</div>
         <div class="player-toolbar">
           <button class="btn btn-sm" type="button" id="back5Btn">-5s</button>
           <button class="btn btn-sm" type="button" id="fwd5Btn">+5s</button>
@@ -269,18 +254,16 @@
   <script>
     const CONFIG = {
       APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbwsWsALZanF2RT-dUUAXwReILFgUrAdGxnWq1zJ11Jg__yEhe73bSFXVU6jWxa7o6r0lg/exec",
-      DRIVE_FOLDER_ID: "1t_mnep1PCIBBPrdUqNRrQ25CezQsAIYY",
-      GOOGLE_CLIENT_ID: "1036761758325-tltfjbapdtdecj8hmc0egig3vr39olnm.apps.googleusercontent.com",
-      MAX_FILE_MB: 500,
-      CHUNK_BYTES: 8 * 1024 * 1024
+      R2_WORKER_URL: "https://kapture-r2-gateway.lead-kryn.workers.dev",
+      R2_UPLOAD_KEY: "kapture-secret-2026",
+      MAX_FILE_MB: 500
     };
-    const SESSION_KEY = "kapture_auth_session_v7";
+    const SESSION_KEY = "kapture_auth_session_r2_v1";
     const SFX_KEY = "kapture_sfx_enabled_v1";
     const DB_NAME = "kapture_qc_videos_db";
     const STORE_NAME = "videos";
 
-    let activeTab = "pending", activeFilter = "all", activeItemId = null, activeItemObj = null;
-    let currentVideoUrl = null, googleAccessToken = null, loaderTimer = null, streamAbortController = null;
+    let activeTab = "pending", activeFilter = "all", activeItemId = null, currentVideoUrl = null;
     let sfxEnabled = localStorage.getItem(SFX_KEY) !== "false";
     let items = [], tickets = [];
 
@@ -358,58 +341,48 @@
       validateFileSize(f);
     });
 
-    function requestDriveToken(loginHint, forcePrompt = false) {
+    function uploadToR2WithProgress(file) {
       return new Promise((resolve, reject) => {
-        if (!window.google?.accounts?.oauth2) return reject(new Error("Google OAuth library not loaded."));
-        if (googleAccessToken && !forcePrompt) return resolve(googleAccessToken);
-        const tokenClient = window.google.accounts.oauth2.initTokenClient({
-          client_id: CONFIG.GOOGLE_CLIENT_ID,
-          scope: "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file",
-          hint: loginHint || "",
-          callback: (resp) => {
-            if (resp.error) return reject(new Error(resp.error));
-            googleAccessToken = resp.access_token;
-            resolve(googleAccessToken);
+        const xhr = new XMLHttpRequest();
+        xhr.open("PUT", `${CONFIG.R2_WORKER_URL.replace(/\/$/, "")}/upload`);
+        xhr.setRequestHeader("Content-Type", file.type || "video/mp4");
+        xhr.setRequestHeader("X-File-Name", file.name);
+        if (CONFIG.R2_UPLOAD_KEY) xhr.setRequestHeader("X-QC-Key", CONFIG.R2_UPLOAD_KEY);
+
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable) {
+            const pct = Math.min(99, Math.round((e.loaded / e.total) * 100));
+            setProgress(pct, `Uploading to R2 (${(e.loaded / 1048576).toFixed(1)} / ${(e.total / 1048576).toFixed(1)} MB)...`, false);
           }
-        });
-        tokenClient.requestAccessToken({ prompt: forcePrompt ? "consent" : "" });
+        };
+
+        xhr.onload = () => {
+          try {
+            const data = JSON.parse(xhr.responseText || "{}");
+            if (xhr.status >= 200 && xhr.status < 300 && data.ok) {
+              setProgress(100, "Uploaded to R2 — Done", true);
+              resolve(data);
+            } else {
+              reject(new Error(data.error || `R2 upload failed (${xhr.status})`));
+            }
+          } catch (_) {
+            reject(new Error(`R2 upload failed (${xhr.status})`));
+          }
+        };
+
+        xhr.onerror = () => reject(new Error("Network error during R2 upload."));
+        xhr.send(file);
       });
     }
 
-    async function uploadToDriveResumable(file, accessToken) {
-      const metaRes = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": "application/json; charset=UTF-8",
-          "X-Upload-Content-Type": file.type || "video/mp4",
-          "X-Upload-Content-Length": String(file.size)
-        },
-        body: JSON.stringify({ name: file.name, parents: [CONFIG.DRIVE_FOLDER_ID] })
-      });
-      if (!metaRes.ok) throw new Error("Failed to start Drive resumable upload.");
-      const uploadUrl = metaRes.headers.get("Location");
-      if (!uploadUrl) throw new Error("Missing resumable upload session URL.");
-
-      let start = 0, fileJson = null;
-      while (start < file.size) {
-        const end = Math.min(start + CONFIG.CHUNK_BYTES, file.size);
-        const res = await fetch(uploadUrl, {
-          method: "PUT",
-          headers: { "Content-Type": file.type || "video/mp4", "Content-Range": `bytes ${start}-${end - 1}/${file.size}` },
-          body: file.slice(start, end)
+    async function deleteFromR2(r2Keys) {
+      const base = CONFIG.R2_WORKER_URL.replace(/\/$/, "");
+      for (const key of (r2Keys || []).filter(Boolean)) {
+        await fetch(`${base}/delete?key=${encodeURIComponent(key)}`, {
+          method: "DELETE",
+          headers: CONFIG.R2_UPLOAD_KEY ? { "X-QC-Key": CONFIG.R2_UPLOAD_KEY } : {}
         });
-        if (res.status === 200 || res.status === 201) {
-          fileJson = await res.json();
-          setProgress(100, "Uploaded to Drive — Done", true);
-          break;
-        }
-        if (res.status !== 308) throw new Error(`Drive chunk upload failed (${res.status}).`);
-        start = end;
-        setProgress(Math.min(99, Math.round((start / file.size) * 100)), `Uploading to Drive (${Math.round(start / 1048576)} / ${Math.round(file.size / 1048576)} MB)...`, false);
       }
-      if (!fileJson?.id) throw new Error("Drive upload did not return file ID.");
-      return fileJson.id;
     }
 
     async function pullRemoteSync() {
@@ -446,7 +419,7 @@
       } finally { $("loginBtn").disabled = false; }
     });
 
-    $("logoutBtn").addEventListener("click", () => { sessionStorage.removeItem(SESSION_KEY); googleAccessToken = null; items = []; tickets = []; closeReview(); applyView(); });
+    $("logoutBtn").addEventListener("click", () => { sessionStorage.removeItem(SESSION_KEY); items = []; tickets = []; closeReview(); applyView(); });
     $("refreshBtn").addEventListener("click", () => { pullRemoteSync(); showToast("Synced"); });
 
     function render() {
@@ -459,7 +432,7 @@
           <div class="content-item" onclick="openReview('${escapeHtml(item.id)}')">
             <div>
               <div style="font-weight:700;">${escapeHtml(item.name)}</div>
-              <div class="content-meta">${escapeHtml(item.fileName)} &bull; ${Number(item.sizeMb || 0).toFixed(1)} MB${item.driveFileId ? " &bull; Drive Ready" : " &bull; Pending Drive"}</div>
+              <div class="content-meta">${escapeHtml(item.fileName)} &bull; ${Number(item.sizeMb || 0).toFixed(1)} MB${item.r2Key || item.videoUrl ? " &bull; R2 Ready" : " &bull; No Video"}</div>
               <div class="actor-line">Developer: ${escapeHtml(formatDisplayName(item.uploadedBy))}</div>
             </div>
             <div class="badges-col">
@@ -513,7 +486,7 @@
             <div class="correction-box">${escapeHtml(t.correction)}</div>
             <div class="ticket-actions">
               ${t.isDeleted ? `
-                <span class="ticket-meta">Video removed from QC queue; details kept for reference.</span>
+                <span class="ticket-meta">Video removed from R2 queue; details kept for reference.</span>
               ` : t.isReviewed ? `
                 <input class="reply" id="reply-${escapeHtml(t.id)}" type="text" value="${escapeHtml(t.devReply)}" placeholder="Optional fix note..." />
                 <button class="btn" type="button" onclick="setStatus('${escapeHtml(t.id)}', '${escapeHtml(t.queueId)}', '${escapeHtml(t.contentName)}', '${escapeHtml(t.fileName)}', 'In Progress')">In Progress</button>
@@ -546,133 +519,10 @@
       return formatted;
     }
 
-    function stopVideoLoader() {
-      if (loaderTimer) { clearInterval(loaderTimer); loaderTimer = null; }
-      $("videoLoader").classList.remove("show");
-    }
-
-    function startVideoLoader(title, baseSub) {
-      stopVideoLoader();
-      $("reviewVideo").style.display = "none";
-      $("driveFrame").style.display = "none";
-      $("noPreviewMsg").style.display = "none";
-      $("videoLoaderTitle").textContent = title;
-      $("videoLoaderSub").textContent = baseSub;
-      $("videoLoader").classList.add("show");
-      const startedAt = Date.now();
-      loaderTimer = setInterval(() => {
-        const sec = Math.floor((Date.now() - startedAt) / 1000);
-        const currentSub = $("videoLoader").dataset.progressText || baseSub;
-        $("videoLoaderSub").textContent = `${currentSub} • Elapsed: ${formatTime(sec)}`;
-      }, 1000);
-    }
-
-    function showDriveEmbed(driveFileId) {
-      stopVideoLoader();
-      $("reviewVideo").style.display = "none";
-      $("noPreviewMsg").style.display = "none";
-      $("driveFrame").src = `https://drive.google.com/file/d/${encodeURIComponent(driveFileId)}/preview`;
-      $("driveFrame").style.display = "block";
-      $("playbackSourceLabel").textContent = "Fallback: Drive Embed Preview (if processing message shows, use Download or Connect Drive)";
-    }
-
-    async function fetchDriveBlobWithProgress(driveFileId, token, expectedMb) {
-      if (streamAbortController) streamAbortController.abort();
-      streamAbortController = new AbortController();
-
-      const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}?alt=media`, {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: streamAbortController.signal
-      });
-      if (!res.ok) throw new Error(`Drive stream ${res.status}`);
-
-      const totalBytes = Number(res.headers.get("Content-Length") || 0) || (Number(expectedMb || 0) * 1048576);
-      if (!res.body || typeof res.body.getReader !== "function") {
-        return await res.blob();
-      }
-
-      const reader = res.body.getReader();
-      const chunks = [];
-      let received = 0;
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        received += value.length;
-        const recMb = (received / 1048576).toFixed(1);
-        if (totalBytes > 0) {
-          const pct = Math.min(99, Math.round((received / totalBytes) * 100));
-          const totMb = (totalBytes / 1048576).toFixed(1);
-          $("videoLoader").dataset.progressText = `Loading video from Google Drive (${recMb} / ${totMb} MB • ${pct}%)`;
-          $("playbackSourceLabel").textContent = `Streaming from Drive: ${recMb} / ${totMb} MB (${pct}%)`;
-        } else {
-          $("videoLoader").dataset.progressText = `Loading video from Google Drive (${recMb} MB downloaded)`;
-          $("playbackSourceLabel").textContent = `Streaming from Drive: ${recMb} MB`;
-        }
-      }
-
-      const mime = res.headers.get("Content-Type") || "video/mp4";
-      return new Blob(chunks, { type: mime });
-    }
-
-    async function loadInstantDriveVideo(item, forceAuth = false) {
-      const driveFileId = String(item.driveFileId || "").trim();
-      if (!driveFileId) {
-        stopVideoLoader();
-        $("noPreviewMsg").style.display = "block";
-        $("playbackSourceLabel").textContent = "No Drive video available.";
-        return;
-      }
-
-      $("directDownloadLink").href = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(driveFileId)}`;
-      $("directDownloadLink").style.display = "inline-flex";
-      $("switchPreviewBtn").style.display = "inline-flex";
-
-      delete $("videoLoader").dataset.progressText;
-      startVideoLoader("Loading video for QC playback...", `Checking cache for ${item.fileName || "video"}`);
-
-      const localBlob = await getBlob(item.id);
-      if (localBlob) {
-        stopVideoLoader();
-        if (currentVideoUrl) URL.revokeObjectURL(currentVideoUrl);
-        currentVideoUrl = URL.createObjectURL(localBlob);
-        $("driveFrame").style.display = "none";
-        $("noPreviewMsg").style.display = "none";
-        $("reviewVideo").src = currentVideoUrl;
-        $("reviewVideo").style.display = "block";
-        $("playbackSourceLabel").textContent = "Instant Local Cache (IndexedDB)";
-        $("authDriveBtn").style.display = "none";
-        return;
-      }
-
-      try {
-        const s = getSession();
-        const token = await requestDriveToken(s?.user || "", forceAuth);
-        $("videoLoader").dataset.progressText = `Streaming ${Number(item.sizeMb || 0).toFixed(1)} MB directly from Google Drive...`;
-        $("playbackSourceLabel").textContent = "Streaming directly from Google Drive...";
-        const blob = await fetchDriveBlobWithProgress(driveFileId, token, item.sizeMb);
-        stopVideoLoader();
-        if (currentVideoUrl) URL.revokeObjectURL(currentVideoUrl);
-        currentVideoUrl = URL.createObjectURL(blob);
-        $("driveFrame").style.display = "none";
-        $("noPreviewMsg").style.display = "none";
-        $("reviewVideo").src = currentVideoUrl;
-        $("reviewVideo").style.display = "block";
-        $("playbackSourceLabel").textContent = "Instant Drive Stream (No transcoding wait)";
-        $("authDriveBtn").style.display = "none";
-      } catch (err) {
-        if (err?.name === "AbortError") return;
-        $("authDriveBtn").style.display = "inline-flex";
-        showDriveEmbed(driveFileId);
-      }
-    }
-
     async function openReview(id) {
       const item = items.find((x) => String(x.id) === String(id));
       if (!item) return;
       activeItemId = item.id;
-      activeItemObj = item;
       $("modalTitle").textContent = item.name;
       $("modalMeta").textContent = `${item.fileName} • Developer: ${formatDisplayName(item.uploadedBy)}`;
       $("correctionText").value = item.correction || "";
@@ -681,33 +531,38 @@
 
       if (currentVideoUrl) { URL.revokeObjectURL(currentVideoUrl); currentVideoUrl = null; }
       $("reviewVideo").style.display = "none";
-      $("driveFrame").style.display = "none";
       $("noPreviewMsg").style.display = "none";
       $("directDownloadLink").style.display = "none";
-      $("switchPreviewBtn").style.display = "none";
-      $("authDriveBtn").style.display = "none";
       $("reviewModal").classList.add("open");
 
-      await loadInstantDriveVideo(item, false);
+      const streamUrl = item.videoUrl || (item.r2Key ? `${CONFIG.R2_WORKER_URL.replace(/\/$/, "")}/video/${encodeURIComponent(item.r2Key)}` : "");
+      if (streamUrl) {
+        $("reviewVideo").src = streamUrl;
+        $("reviewVideo").style.display = "block";
+        $("directDownloadLink").href = streamUrl;
+        $("directDownloadLink").style.display = "inline-flex";
+        $("playbackSourceLabel").textContent = "Streaming directly from Cloudflare R2 (Seekable)";
+        return;
+      }
+
+      const localBlob = await getBlob(item.id);
+      if (localBlob) {
+        currentVideoUrl = URL.createObjectURL(localBlob);
+        $("reviewVideo").src = currentVideoUrl;
+        $("reviewVideo").style.display = "block";
+        $("playbackSourceLabel").textContent = "Local Cache (IndexedDB)";
+      } else {
+        $("noPreviewMsg").style.display = "block";
+        $("playbackSourceLabel").textContent = "No R2 video available.";
+      }
     }
 
-    $("authDriveBtn").addEventListener("click", async () => {
-      if (!activeItemObj) return;
-      await loadInstantDriveVideo(activeItemObj, true);
-    });
-
-    $("switchPreviewBtn").addEventListener("click", () => {
-      if (activeItemObj?.driveFileId) showDriveEmbed(activeItemObj.driveFileId);
-    });
-
     function closeReview() {
-      if (streamAbortController) { streamAbortController.abort(); streamAbortController = null; }
-      stopVideoLoader();
       $("reviewModal").classList.remove("open");
-      $("reviewVideo").pause(); $("driveFrame").src = "";
+      $("reviewVideo").pause();
+      $("reviewVideo").removeAttribute("src");
       if (currentVideoUrl) { URL.revokeObjectURL(currentVideoUrl); currentVideoUrl = null; }
       activeItemId = null;
-      activeItemObj = null;
     }
 
     $("back5Btn").addEventListener("click", () => {
@@ -741,19 +596,23 @@
       if (!s || !file || !name || !validateFileSize(file)) return;
 
       $("uploadSubmitBtn").disabled = true;
-      setProgress(2, "Requesting Google Drive permission...", false);
+      setProgress(1, "Starting R2 upload...", false);
 
       try {
-        const token = await requestDriveToken(s.user, false);
         const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
         await saveBlob(id, file);
 
-        const driveFileId = await uploadToDriveResumable(file, token);
-        const item = { id, name, fileName: file.name, sizeMb: file.size / (1024 * 1024), sizeBytes: file.size, driveFileId, uploadedBy: s.user, status: "pending", devStatus: "Pending QC" };
-        const res = await apiPost({ action: "uploadMeta", folderId: CONFIG.DRIVE_FOLDER_ID, actor: s.user, item });
+        const uploaded = await uploadToR2WithProgress(file);
+        const item = {
+          id, name, fileName: file.name,
+          sizeMb: file.size / (1024 * 1024), sizeBytes: file.size,
+          r2Key: uploaded.key, videoUrl: uploaded.videoUrl,
+          uploadedBy: s.user, status: "pending", devStatus: "Pending QC"
+        };
+        const res = await apiPost({ action: "uploadMeta", actor: s.user, item });
         if (!res?.ok) throw new Error(res?.error || "Sheet sync failed.");
 
-        showToast("Uploaded to Drive & sent to QC");
+        showToast("Uploaded to R2 & sent to QC");
         $("uploadForm").reset(); $("fileLabel").textContent = "Select or drop a VR video";
         await pullRemoteSync();
       } catch (err) {
@@ -789,43 +648,6 @@
       closeReview(); showToast("Review revoked"); await pullRemoteSync();
     });
 
-    async function trashDriveFileWithOwnerToken(driveFileId, loginHint) {
-      const token = await requestDriveToken(loginHint || "", false);
-      const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}`, {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ trashed: true })
-      });
-      if (!res.ok) throw new Error(`Drive trash failed (${res.status})`);
-    }
-
-    async function handleDriveFallbackAfterAction(res, fallbackDriveId, actorEmail) {
-      const deletedCount = Array.isArray(res.deletedIds) ? res.deletedIds.length : 0;
-      const fallbackCount = Array.isArray(res.trashedFallbackIds) ? res.trashedFallbackIds.length : 0;
-      const errList = Array.isArray(res.deleteErrors) ? res.deleteErrors : [];
-      const fallbackIds = Array.from(new Set([
-        ...errList.map((e) => e && e.id).filter(Boolean),
-        ...(Array.isArray(res.revokedDriveIds) ? res.revokedDriveIds : []),
-        fallbackDriveId
-      ].filter(Boolean)));
-
-      if (errList.length > 0 && deletedCount === 0 && fallbackIds.length) {
-        let trashedByUser = 0;
-        for (const fileId of fallbackIds) {
-          try {
-            await trashDriveFileWithOwnerToken(fileId, actorEmail || "");
-            trashedByUser++;
-          } catch (_) {}
-        }
-        return trashedByUser > 0 ? "trashed_owner" : "owner_blocked";
-      }
-      if (fallbackCount > 0) return "trashed_server";
-      return "deleted";
-    }
-
     $("deleteContentBtn").addEventListener("click", async () => {
       const item = items.find((x) => String(x.id) === String(activeItemId));
       if (!item) return;
@@ -833,19 +655,11 @@
       $("deleteContentBtn").disabled = true;
       try {
         const res = await apiPost({ action: "deleteContent", queueId: item.id, actor: s?.user || "" });
-        if (!res?.ok) {
-          showToast(res?.error || "Delete failed");
-          return;
-        }
-        const mode = await handleDriveFallbackAfterAction(res, item.driveFileId, s?.user || "");
+        if (!res?.ok) { showToast(res?.error || "Delete failed"); return; }
+        const keys = Array.isArray(res.r2Keys) && res.r2Keys.length ? res.r2Keys : [item.r2Key].filter(Boolean);
+        await deleteFromR2(keys);
         closeReview();
-        if (mode === "trashed_owner" || mode === "trashed_server") {
-          showToast("Video deleted & moved to Bin; details kept for developer");
-        } else if (mode === "owner_blocked") {
-          showToast("Removed from queue; details kept. Drive owner must Bin the file.");
-        } else {
-          showToast("Video deleted from Drive; details kept for developer");
-        }
+        showToast("Video deleted from R2; details kept for developer");
         await pullRemoteSync();
       } finally {
         $("deleteContentBtn").disabled = false;
@@ -854,20 +668,12 @@
 
     async function revokeSubmission(queueId) {
       const s = getSession();
-      const targetItem = items.find((x) => String(x.id) === String(queueId));
+      const target = items.find((x) => String(x.id) === String(queueId));
       const res = await apiPost({ action: "revokeSubmission", queueId, actor: s?.user || "" });
-      if (!res?.ok) {
-        showToast(res?.error || "Revoke failed");
-        return;
-      }
-      const mode = await handleDriveFallbackAfterAction(res, targetItem?.driveFileId, s?.user || "");
-      if (mode === "trashed_owner" || mode === "trashed_server") {
-        showToast("Submission revoked & moved to Bin");
-      } else if (mode === "owner_blocked") {
-        showToast("Queue removed. File owner must move Drive copy to Bin.");
-      } else {
-        showToast("Submission revoked & Drive file removed");
-      }
+      if (!res?.ok) { showToast(res?.error || "Revoke failed"); return; }
+      const keys = Array.isArray(res.r2Keys) && res.r2Keys.length ? res.r2Keys : [target?.r2Key].filter(Boolean);
+      await deleteFromR2(keys);
+      showToast("Submission revoked & R2 file deleted");
       await pullRemoteSync();
     }
 
