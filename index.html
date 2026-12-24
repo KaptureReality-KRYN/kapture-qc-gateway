@@ -24,9 +24,7 @@
     .portal-meta h1 { font-size: 1.05rem; font-weight: 700; }
     .portal-meta p { font-size: 0.8rem; color: var(--muted); }
     .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .chip, .quota-pill { background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 6px 13px; font-size: 0.8rem; font-weight: 600; display: none; align-items: center; gap: 10px; }
-    .quota-meter { width: 76px; height: 6px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
-    .quota-meter > span { display: block; height: 100%; width: 0%; background: var(--primary); transition: width 0.25s ease; }
+    .chip { background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 6px 13px; font-size: 0.8rem; font-weight: 600; display: none; align-items: center; gap: 10px; }
     .btn { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 10px; padding: 8px 13px; font-size: 0.84rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
     .btn:hover:not(:disabled) { background: var(--surface-2); }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -120,15 +118,11 @@
         </div>
         <div class="portal-meta">
           <h1>VR QC Portal</h1>
-          <p>Max 500 MB per video • Direct Drive Resumable Upload • 3 GB FIFO</p>
+          <p>Max 500 MB per video • Direct Drive Resumable Upload</p>
         </div>
       </div>
       <div class="header-actions">
         <span class="chip" id="sessionChip"></span>
-        <div class="quota-pill" id="quotaWrap">
-          <span id="quotaLabel">0 MB / 3072 MB</span>
-          <div class="quota-meter"><span id="quotaFill"></span></div>
-        </div>
         <button class="btn btn-sm" id="refreshBtn" type="button" style="display:none;">Sync</button>
         <button class="btn btn-sm" id="soundToggleBtn" type="button">SFX: On</button>
         <button class="btn" id="logoutBtn" type="button" style="display:none;">Sign Out</button>
@@ -215,6 +209,7 @@
           <a class="btn btn-sm" id="directDownloadLink" href="#" target="_blank" rel="noopener" style="display:none;">Download Video</a>
           <button class="btn btn-sm" id="switchPreviewBtn" type="button" style="display:none;">Try Drive Embed</button>
           <button class="btn btn-danger btn-sm" id="revokeReviewBtn" type="button" style="display:none;">Revoke Review</button>
+          <button class="btn btn-danger btn-sm" id="deleteContentBtn" type="button">Delete Video</button>
           <button class="btn btn-sm" id="closeModal" type="button">Close</button>
         </div>
       </div>
@@ -274,7 +269,6 @@
       APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbwsWsALZanF2RT-dUUAXwReILFgUrAdGxnWq1zJ11Jg__yEhe73bSFXVU6jWxa7o6r0lg/exec",
       DRIVE_FOLDER_ID: "1t_mnep1PCIBBPrdUqNRrQ25CezQsAIYY",
       GOOGLE_CLIENT_ID: "1036761758325-tltfjbapdtdecj8hmc0egig3vr39olnm.apps.googleusercontent.com",
-      POOL_LIMIT_MB: 3072,
       MAX_FILE_MB: 500,
       CHUNK_BYTES: 8 * 1024 * 1024
     };
@@ -433,7 +427,6 @@
       $("logoutBtn").style.display = s ? "inline-flex" : "none";
       $("refreshBtn").style.display = s ? "inline-flex" : "none";
       $("sessionChip").style.display = s ? "inline-flex" : "none";
-      $("quotaWrap").style.display = s?.role === "qc" ? "flex" : "none";
       if (!s) return;
       $("sessionChip").textContent = `${s.label || s.role} • ${formatDisplayName(s.user)}`;
       pullRemoteSync();
@@ -457,9 +450,6 @@
     function render() {
       const s = getSession(); if (!s) return;
       if (s.role === "qc") {
-        const used = Math.round(items.reduce((sum, x) => sum + (x.stored ? Number(x.sizeMb || 0) : 0), 0));
-        $("quotaLabel").textContent = `${used} MB / ${CONFIG.POOL_LIMIT_MB} MB`;
-        $("quotaFill").style.width = `${Math.min(100, Math.round((used / CONFIG.POOL_LIMIT_MB) * 100))}%`;
         $("pendingCount").textContent = items.filter((x) => x.status === "pending").length;
         $("reviewedCount").textContent = items.filter((x) => x.status === "reviewed").length;
         const list = items.filter((x) => x.status === activeTab);
@@ -467,7 +457,7 @@
           <div class="content-item" onclick="openReview('${escapeHtml(item.id)}')">
             <div>
               <div style="font-weight:700;">${escapeHtml(item.name)}</div>
-              <div class="content-meta">${escapeHtml(item.fileName)} &bull; ${Number(item.sizeMb || 0).toFixed(1)} MB${item.driveFileId ? " &bull; Drive Ready" : " &bull; Pending Drive"}${item.stored ? "" : " &bull; FIFO Evicted"}</div>
+              <div class="content-meta">${escapeHtml(item.fileName)} &bull; ${Number(item.sizeMb || 0).toFixed(1)} MB${item.driveFileId ? " &bull; Drive Ready" : " &bull; Pending Drive"}</div>
               <div class="actor-line">Developer: ${escapeHtml(formatDisplayName(item.uploadedBy))}</div>
             </div>
             <div class="badges-col">
@@ -747,15 +737,7 @@
         const res = await apiPost({ action: "uploadMeta", folderId: CONFIG.DRIVE_FOLDER_ID, actor: s.user, item });
         if (!res?.ok) throw new Error(res?.error || "Sheet sync failed.");
 
-        const driveEvicted = Array.isArray(res.evictedIds) ? res.evictedIds.length : 0;
-        const queueEvicted = Array.isArray(res.queueEvictedIds) ? res.queueEvictedIds.length : 0;
-        if (driveEvicted > 0) {
-          showToast(`3 GB FIFO: ${driveEvicted} old Drive file(s) removed`);
-        } else if (queueEvicted > 0) {
-          showToast(`3 GB FIFO cap enforced in portal (${queueEvicted} old item(s) marked evicted; Drive owner cleanup needed)`);
-        } else {
-          showToast("Uploaded to Drive & sent to QC");
-        }
+        showToast("Uploaded to Drive & sent to QC");
         $("uploadForm").reset(); $("fileLabel").textContent = "Select or drop a VR video";
         await pullRemoteSync();
       } catch (err) {
@@ -804,6 +786,56 @@
       if (!res.ok) throw new Error(`Drive trash failed (${res.status})`);
     }
 
+    async function handleDriveFallbackAfterAction(res, fallbackDriveId, actorEmail) {
+      const deletedCount = Array.isArray(res.deletedIds) ? res.deletedIds.length : 0;
+      const fallbackCount = Array.isArray(res.trashedFallbackIds) ? res.trashedFallbackIds.length : 0;
+      const errList = Array.isArray(res.deleteErrors) ? res.deleteErrors : [];
+      const fallbackIds = Array.from(new Set([
+        ...errList.map((e) => e && e.id).filter(Boolean),
+        ...(Array.isArray(res.revokedDriveIds) ? res.revokedDriveIds : []),
+        fallbackDriveId
+      ].filter(Boolean)));
+
+      if (errList.length > 0 && deletedCount === 0 && fallbackIds.length) {
+        let trashedByUser = 0;
+        for (const fileId of fallbackIds) {
+          try {
+            await trashDriveFileWithOwnerToken(fileId, actorEmail || "");
+            trashedByUser++;
+          } catch (_) {}
+        }
+        return trashedByUser > 0 ? "trashed_owner" : "owner_blocked";
+      }
+      if (fallbackCount > 0) return "trashed_server";
+      return "deleted";
+    }
+
+    $("deleteContentBtn").addEventListener("click", async () => {
+      const item = items.find((x) => String(x.id) === String(activeItemId));
+      if (!item) return;
+      const s = getSession();
+      $("deleteContentBtn").disabled = true;
+      try {
+        const res = await apiPost({ action: "deleteContent", queueId: item.id, actor: s?.user || "" });
+        if (!res?.ok) {
+          showToast(res?.error || "Delete failed");
+          return;
+        }
+        const mode = await handleDriveFallbackAfterAction(res, item.driveFileId, s?.user || "");
+        closeReview();
+        if (mode === "trashed_owner" || mode === "trashed_server") {
+          showToast("Video deleted & moved to Bin");
+        } else if (mode === "owner_blocked") {
+          showToast("Removed from portal. File owner must move Drive copy to Bin.");
+        } else {
+          showToast("Video deleted from Drive");
+        }
+        await pullRemoteSync();
+      } finally {
+        $("deleteContentBtn").disabled = false;
+      }
+    });
+
     async function revokeSubmission(queueId) {
       const s = getSession();
       const targetItem = items.find((x) => String(x.id) === String(queueId));
@@ -812,31 +844,11 @@
         showToast(res?.error || "Revoke failed");
         return;
       }
-
-      const deletedCount = Array.isArray(res.deletedIds) ? res.deletedIds.length : 0;
-      const fallbackCount = Array.isArray(res.trashedFallbackIds) ? res.trashedFallbackIds.length : 0;
-      const errList = Array.isArray(res.deleteErrors) ? res.deleteErrors : [];
-      const fallbackIds = Array.from(new Set([
-        ...errList.map((e) => e && e.id).filter(Boolean),
-        ...(Array.isArray(res.revokedDriveIds) ? res.revokedDriveIds : []),
-        targetItem?.driveFileId
-      ].filter(Boolean)));
-
-      if (errList.length > 0 && deletedCount === 0 && fallbackIds.length) {
-        let trashedByUser = 0;
-        for (const fileId of fallbackIds) {
-          try {
-            await trashDriveFileWithOwnerToken(fileId, s?.user || "");
-            trashedByUser++;
-          } catch (_) {}
-        }
-        if (trashedByUser > 0) {
-          showToast("Submission revoked & moved to Bin (owner token)");
-        } else {
-          showToast("Queue removed. File owner must move it to Bin.");
-        }
-      } else if (fallbackCount > 0) {
+      const mode = await handleDriveFallbackAfterAction(res, targetItem?.driveFileId, s?.user || "");
+      if (mode === "trashed_owner" || mode === "trashed_server") {
         showToast("Submission revoked & moved to Bin");
+      } else if (mode === "owner_blocked") {
+        showToast("Queue removed. File owner must move Drive copy to Bin.");
       } else {
         showToast("Submission revoked & Drive file removed");
       }
