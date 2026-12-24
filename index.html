@@ -467,7 +467,7 @@
           <div class="content-item" onclick="openReview('${escapeHtml(item.id)}')">
             <div>
               <div style="font-weight:700;">${escapeHtml(item.name)}</div>
-              <div class="content-meta">${escapeHtml(item.fileName)} &bull; ${Number(item.sizeMb || 0).toFixed(1)} MB${item.driveFileId ? " &bull; Drive Ready" : " &bull; Pending Drive"}</div>
+              <div class="content-meta">${escapeHtml(item.fileName)} &bull; ${Number(item.sizeMb || 0).toFixed(1)} MB${item.driveFileId ? " &bull; Drive Ready" : " &bull; Pending Drive"}${item.stored ? "" : " &bull; FIFO Evicted"}</div>
               <div class="actor-line">Developer: ${escapeHtml(formatDisplayName(item.uploadedBy))}</div>
             </div>
             <div class="badges-col">
@@ -747,11 +747,12 @@
         const res = await apiPost({ action: "uploadMeta", folderId: CONFIG.DRIVE_FOLDER_ID, actor: s.user, item });
         if (!res?.ok) throw new Error(res?.error || "Sheet sync failed.");
 
-        if (Array.isArray(res.evictedIds) && res.evictedIds.length) {
-          const fallbackCount = Array.isArray(res.trashedFallbackIds) ? res.trashedFallbackIds.length : 0;
-          showToast(fallbackCount
-            ? `3 GB FIFO: ${res.evictedIds.length} old video(s) moved to Bin`
-            : `3 GB FIFO: ${res.evictedIds.length} old video(s) permanently deleted`);
+        const driveEvicted = Array.isArray(res.evictedIds) ? res.evictedIds.length : 0;
+        const queueEvicted = Array.isArray(res.queueEvictedIds) ? res.queueEvictedIds.length : 0;
+        if (driveEvicted > 0) {
+          showToast(`3 GB FIFO: ${driveEvicted} old Drive file(s) removed`);
+        } else if (queueEvicted > 0) {
+          showToast(`3 GB FIFO cap enforced in portal (${queueEvicted} old item(s) marked evicted; Drive owner cleanup needed)`);
         } else {
           showToast("Uploaded to Drive & sent to QC");
         }
