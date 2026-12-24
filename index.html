@@ -155,7 +155,7 @@
     <div class="dev-layout">
       <section class="card">
         <h2>Upload VR Content</h2>
-        <p class="card-sub">Up to 500 MB per video. Turbo parallel multipart upload to Cloudflare R2.</p>
+        <p class="card-sub">Up to 500 MB per video. Fast parallel multipart upload to Cloudflare R2.</p>
         <form id="uploadForm">
           <div class="field"><label for="contentName">Content Name</label><input id="contentName" type="text" required /></div>
           <div class="field">
@@ -201,7 +201,6 @@
           <div id="modalMeta" style="font-size:0.8rem;color:var(--muted);"></div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <a class="btn btn-sm" id="directDownloadLink" href="#" target="_blank" rel="noopener" style="display:none;">Open / Download</a>
           <button class="btn btn-danger btn-sm" id="revokeReviewBtn" type="button" style="display:none;">Revoke Review</button>
           <button class="btn btn-danger btn-sm" id="deleteContentBtn" type="button">Delete Video</button>
           <button class="btn btn-sm" id="closeModal" type="button">Close</button>
@@ -635,7 +634,6 @@
       video.onerror = null;
       video.style.display = "none";
       $("noPreviewMsg").style.display = "none";
-      $("directDownloadLink").style.display = "none";
       $("reviewModal").classList.add("open");
 
       const streamUrl = item.videoUrl || (item.r2Key ? `${CONFIG.R2_WORKER_URL.replace(/\/$/, "")}/video/${encodeURIComponent(item.r2Key)}` : "");
@@ -643,11 +641,18 @@
         video.src = streamUrl;
         video.load();
         video.style.display = "block";
-        $("directDownloadLink").href = streamUrl;
-        $("directDownloadLink").style.display = "inline-flex";
-        $("playbackSourceLabel").textContent = "Streaming directly from Cloudflare R2 (Cached + Seekable)";
-        video.onerror = () => {
-          $("playbackSourceLabel").textContent = "Stream stalled — click Open / Download if codec needs external player.";
+        $("playbackSourceLabel").textContent = "Live R2 Stream";
+        video.play().catch(() => {});
+        video.onerror = async () => {
+          const localBlob = await getBlob(item.id);
+          if (localBlob) {
+            currentVideoUrl = URL.createObjectURL(localBlob);
+            video.src = currentVideoUrl;
+            video.play().catch(() => {});
+            $("playbackSourceLabel").textContent = "Local Cache";
+          } else {
+            $("playbackSourceLabel").textContent = "Buffering / Codec check needed";
+          }
         };
         return;
       }
@@ -657,10 +662,11 @@
         currentVideoUrl = URL.createObjectURL(localBlob);
         video.src = currentVideoUrl;
         video.style.display = "block";
-        $("playbackSourceLabel").textContent = "Local Cache (IndexedDB)";
+        $("playbackSourceLabel").textContent = "Local Cache";
+        video.play().catch(() => {});
       } else {
         $("noPreviewMsg").style.display = "block";
-        $("playbackSourceLabel").textContent = "No R2 video available.";
+        $("playbackSourceLabel").textContent = "No video available";
       }
     }
 
@@ -717,7 +723,7 @@
 
       isUploading = true;
       $("uploadSubmitBtn").disabled = true;
-      setProgress(1, "Starting R2 turbo upload...", false);
+      setProgress(1, "Starting R2 upload...", false);
 
       try {
         const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
