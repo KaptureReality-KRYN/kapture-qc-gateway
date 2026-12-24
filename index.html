@@ -155,7 +155,7 @@
     <div class="dev-layout">
       <section class="card">
         <h2>Upload VR Content</h2>
-        <p class="card-sub">Up to 500 MB per video. Uploads directly into Cloudflare R2.</p>
+        <p class="card-sub">Up to 500 MB per video. Multipart upload directly into Cloudflare R2.</p>
         <form id="uploadForm">
           <div class="field"><label for="contentName">Content Name</label><input id="contentName" type="text" required /></div>
           <div class="field">
@@ -341,38 +341,74 @@
       validateFileSize(f);
     });
 
-    function uploadToR2WithProgress(file) {
-      return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open("PUT", `${CONFIG.R2_WORKER_URL.replace(/\/$/, "")}/upload`);
-        xhr.setRequestHeader("Content-Type", file.type || "video/mp4");
-        xhr.setRequestHeader("X-File-Name", file.name);
-        if (CONFIG.R2_UPLOAD_KEY) xhr.setRequestHeader("X-QC-Key", CONFIG.R2_UPLOAD_KEY);
+    async function uploadToR2WithProgress(file) {
+      const base = CONFIG.R2_WORKER_URL.replace(/\/$/, "");
+      const headers = {
+        "Content-Type": "application/json",
+        ...(CONFIG.R2_UPLOAD_KEY ? { "X-QC-Key": CONFIG.R2_UPLOAD_KEY } : {})
+      };
 
-        xhr.upload.onprogress = (e) => {
-          if (e.lengthComputable) {
-            const pct = Math.min(99, Math.round((e.loaded / e.total) * 100));
-            setProgress(pct, `Uploading to R2 (${(e.loaded / 1048576).toFixed(1)} / ${(e.total / 1048576).toFixed(1)} MB)...`, false);
-          }
-        };
-
-        xhr.onload = () => {
-          try {
-            const data = JSON.parse(xhr.responseText || "{}");
-            if (xhr.status >= 200 && xhr.status < 300 && data.ok) {
-              setProgress(100, "Uploaded to R2 — Done", true);
-              resolve(data);
-            } else {
-              reject(new Error(data.error || `R2 upload failed (${xhr.status})`));
-            }
-          } catch (_) {
-            reject(new Error(`R2 upload failed (${xhr.status})`));
-          }
-        };
-
-        xhr.onerror = () => reject(new Error("Network error during R2 upload."));
-        xhr.send(file);
+      const createRes = await fetch(`${base}/upload/create`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ fileName: file.name, contentType: file.type || "video/mp4" })
       });
+      const created = await createRes.json().catch(() => ({}));
+      if (!createRes.ok || !created.ok) {
+        throw new Error(created.error || `Multipart init failed (${createRes.status})`);
+      }
+
+      const chunkSize = 10 * 1024 * 1024;
+      const totalParts = Math.ceil(file.size / chunkSize);
+      const parts = [];
+
+      try {
+        for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
+          const start = (partNumber - 1) * chunkSize;
+          const end = Math.min(file.size, start + chunkSize);
+          const blobSlice = file.slice(start, end);
+
+          const partRes = await fetch(`${base}/upload/part`, {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/octet-stream",
+              "X-Key": created.key,
+              "X-Upload-Id": created.uploadId,
+              "X-Part-Number": String(partNumber),
+              ...(CONFIG.R2_UPLOAD_KEY ? { "X-QC-Key": CONFIG.R2_UPLOAD_KEY } : {})
+            },
+            body: blobSlice
+          });
+          const partData = await partRes.json().catch(() => ({}));
+          if (!partRes.ok || !partData.ok) {
+            throw new Error(partData.error || `Part ${partNumber} failed (${partRes.status})`);
+          }
+
+          parts.push({ partNumber, etag: partData.etag });
+          const pct = Math.min(99, Math.round((end / file.size) * 100));
+          setProgress(pct, `Uploading to R2 (${(end / 1048576).toFixed(1)} / ${(file.size / 1048576).toFixed(1)} MB)...`, false);
+        }
+
+        const completeRes = await fetch(`${base}/upload/complete`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ key: created.key, uploadId: created.uploadId, parts })
+        });
+        const doneData = await completeRes.json().catch(() => ({}));
+        if (!completeRes.ok || !doneData.ok) {
+          throw new Error(doneData.error || `Multipart complete failed (${completeRes.status})`);
+        }
+
+        setProgress(100, "Uploaded to R2 — Done", true);
+        return doneData;
+      } catch (err) {
+        await fetch(`${base}/upload/abort`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ key: created.key, uploadId: created.uploadId })
+        }).catch(() => {});
+        throw err;
+      }
     }
 
     async function deleteFromR2(r2Keys) {
@@ -610,7 +646,7 @@
       if (!s || !file || !name || !validateFileSize(file)) return;
 
       $("uploadSubmitBtn").disabled = true;
-      setProgress(1, "Starting R2 upload...", false);
+      setProgress(1, "Starting R2 multipart upload...", false);
 
       try {
         const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
