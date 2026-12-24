@@ -58,7 +58,7 @@
     .upload-status-box.show { display: block; }
     .upload-status-row { display: flex; justify-content: space-between; font-size: 0.82rem; font-weight: 600; margin-bottom: 8px; }
     .progress-track { width: 100%; height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
-    .progress-fill { height: 100%; width: 0%; background: var(--primary); transition: width 0.2s ease; }
+    .progress-fill { height: 100%; width: 0%; background: var(--primary); transition: width 0.15s linear; }
     .upload-status-box.done { border-color: #86efac; background: #f0fdf4; color: var(--green-text); }
     .upload-status-box.done .progress-fill { background: #16a34a; }
     .alert-banner { display: none; margin-bottom: 16px; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); border: 1px solid #93c5fd; font-size: 0.85rem; font-weight: 600; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -155,7 +155,7 @@
     <div class="dev-layout">
       <section class="card">
         <h2>Upload VR Content</h2>
-        <p class="card-sub">Up to 500 MB per video. Fast parallel multipart upload to Cloudflare R2.</p>
+        <p class="card-sub">Up to 500 MB per video. Continuous multipart upload to Cloudflare R2.</p>
         <form id="uploadForm">
           <div class="field"><label for="contentName">Content Name</label><input id="contentName" type="text" required /></div>
           <div class="field">
@@ -348,6 +348,63 @@
       validateFileSize(f);
     });
 
+    function uploadPartXhr(base, key, uploadId, partNumber, blobSlice, onLoadedChange) {
+      const attempt = (retryLeft) => new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("PUT", `${base}/upload/part`);
+        xhr.timeout = 180000;
+        xhr.setRequestHeader("Content-Type", "application/octet-stream");
+        xhr.setRequestHeader("X-Key", key);
+        xhr.setRequestHeader("X-Upload-Id", uploadId);
+        xhr.setRequestHeader("X-Part-Number", String(partNumber));
+        if (CONFIG.R2_UPLOAD_KEY) xhr.setRequestHeader("X-QC-Key", CONFIG.R2_UPLOAD_KEY);
+
+        let lastLoaded = 0;
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable) {
+            const delta = e.loaded - lastLoaded;
+            lastLoaded = e.loaded;
+            onLoadedChange(delta);
+          }
+        };
+
+        xhr.onload = () => {
+          try {
+            const data = JSON.parse(xhr.responseText || "{}");
+            if (xhr.status >= 200 && xhr.status < 300 && data.ok) {
+              onLoadedChange(blobSlice.size - lastLoaded);
+              resolve(data);
+            } else if (retryLeft > 0) {
+              onLoadedChange(-lastLoaded);
+              resolve(attempt(retryLeft - 1));
+            } else {
+              reject(new Error(data.error || `Part ${partNumber} failed (${xhr.status})`));
+            }
+          } catch (_) {
+            if (retryLeft > 0) {
+              onLoadedChange(-lastLoaded);
+              resolve(attempt(retryLeft - 1));
+            } else {
+              reject(new Error(`Part ${partNumber} failed (${xhr.status})`));
+            }
+          }
+        };
+
+        xhr.onerror = xhr.ontimeout = () => {
+          if (retryLeft > 0) {
+            onLoadedChange(-lastLoaded);
+            resolve(attempt(retryLeft - 1));
+          } else {
+            reject(new Error(`Part ${partNumber} network timeout`));
+          }
+        };
+
+        xhr.send(blobSlice);
+      });
+
+      return attempt(2);
+    }
+
     async function uploadToR2WithProgress(file) {
       const base = CONFIG.R2_WORKER_URL.replace(/\/$/, "");
       const headers = {
@@ -365,12 +422,17 @@
         throw new Error(created.error || `Multipart init failed (${createRes.status})`);
       }
 
-      const chunkSize = 25 * 1024 * 1024;
-      const concurrency = 3;
+      const chunkSize = 8 * 1024 * 1024;
+      const concurrency = 2;
       const totalParts = Math.ceil(file.size / chunkSize);
       const parts = new Array(totalParts);
-      let completedBytes = 0;
+      let loadedBytes = 0;
       let nextPart = 1;
+
+      const updateUi = () => {
+        const pct = Math.min(99, Math.round((loadedBytes / file.size) * 100));
+        setProgress(pct, `Uploading to R2 (${(loadedBytes / 1048576).toFixed(1)} / ${(file.size / 1048576).toFixed(1)} MB)...`, false);
+      };
 
       try {
         async function worker() {
@@ -380,31 +442,17 @@
             const end = Math.min(file.size, start + chunkSize);
             const blobSlice = file.slice(start, end);
 
-            const partRes = await fetch(`${base}/upload/part`, {
-              method: "PUT",
-              headers: {
-                "Content-Type": "application/octet-stream",
-                "X-Key": created.key,
-                "X-Upload-Id": created.uploadId,
-                "X-Part-Number": String(partNumber),
-                ...(CONFIG.R2_UPLOAD_KEY ? { "X-QC-Key": CONFIG.R2_UPLOAD_KEY } : {})
-              },
-              body: blobSlice
+            const partData = await uploadPartXhr(base, created.key, created.uploadId, partNumber, blobSlice, (delta) => {
+              loadedBytes = Math.max(0, Math.min(file.size, loadedBytes + delta));
+              updateUi();
             });
-            const partData = await partRes.json().catch(() => ({}));
-            if (!partRes.ok || !partData.ok) {
-              throw new Error(partData.error || `Part ${partNumber} failed (${partRes.status})`);
-            }
-
             parts[partNumber - 1] = { partNumber, etag: partData.etag };
-            completedBytes += (end - start);
-            const pct = Math.min(99, Math.round((completedBytes / file.size) * 100));
-            setProgress(pct, `Uploading to R2 (${(completedBytes / 1048576).toFixed(1)} / ${(file.size / 1048576).toFixed(1)} MB)...`, false);
           }
         }
 
         await Promise.all(Array.from({ length: Math.min(concurrency, totalParts) }, worker));
 
+        setProgress(99, "Finalizing R2 video...", false);
         const completeRes = await fetch(`${base}/upload/complete`, {
           method: "POST",
           headers,
@@ -663,7 +711,7 @@
 
       isUploading = true;
       $("uploadSubmitBtn").disabled = true;
-      setProgress(1, "Starting R2 parallel upload...", false);
+      setProgress(1, "Starting R2 upload...", false);
 
       try {
         const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
