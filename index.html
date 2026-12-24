@@ -750,7 +750,10 @@
         if (!res?.ok) throw new Error(res?.error || "Sheet sync failed.");
 
         if (Array.isArray(res.evictedIds) && res.evictedIds.length) {
-          showToast(`3 GB FIFO: ${res.evictedIds.length} old video(s) permanently deleted`);
+          const fallbackCount = Array.isArray(res.trashedFallbackIds) ? res.trashedFallbackIds.length : 0;
+          showToast(fallbackCount
+            ? `3 GB FIFO: ${res.evictedIds.length} old video(s) moved to Bin`
+            : `3 GB FIFO: ${res.evictedIds.length} old video(s) permanently deleted`);
         } else {
           showToast("Uploaded to Drive & sent to QC");
         }
@@ -798,7 +801,9 @@
       }
       if (Array.isArray(res.deleteErrors) && res.deleteErrors.length && !(res.deletedIds && res.deletedIds.length)) {
         const firstErr = res.deleteErrors[0];
-        showToast(firstErr?.error || "Queue removed, but Drive permanent delete failed — check Drive API service & owner permissions");
+        showToast(firstErr?.error || "Queue removed, but Drive delete failed");
+      } else if (Array.isArray(res.trashedFallbackIds) && res.trashedFallbackIds.length) {
+        showToast("Submission revoked & moved to Bin (cross-account permanent delete blocked by Drive)");
       } else {
         showToast("Submission revoked & Drive file permanently deleted");
       }
