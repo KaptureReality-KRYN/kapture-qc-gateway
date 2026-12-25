@@ -1,514 +1,214 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kapture Reality — VR QC Portal</title>
-  <style>
-    :root {
-      --bg: #f4f6fa; --surface: #ffffff; --surface-2: #f8fafc; --text: #0f172a; --muted: #64748b;
-      --line: #e2e8f0; --primary: #0f766e; --primary-hover: #0d5f59; --primary-soft: #ccfbf1;
-      --accent: #1d4ed8; --accent-soft: #dbeafe; --amber-bg: #fef3c7; --amber-text: #92400e;
-      --green-bg: #dcfce7; --green-text: #166534; --danger-bg: #fee2e2; --danger-text: #991b1b;
-      --radius: 14px; --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 10px 28px rgba(15, 23, 42, 0.05);
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
-    .topbar { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
-    .topbar-inner { max-width: 1280px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-    .brand-lockup { display: flex; align-items: center; gap: 16px; }
-    .logo-frame { background: #0b0f14; border: 1px solid #1e293b; border-radius: 10px; padding: 7px 14px; height: 46px; display: flex; align-items: center; }
-    .logo-frame img { height: 100%; width: auto; max-width: 220px; object-fit: contain; display: block; }
-    .portal-meta h1 { font-size: 1.05rem; font-weight: 700; }
-    .portal-meta p { font-size: 0.8rem; color: var(--muted); }
-    .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .chip { background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 6px 13px; font-size: 0.8rem; font-weight: 600; display: none; }
-    .btn { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 10px; padding: 8px 13px; font-size: 0.84rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
-    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; width: 100%; justify-content: center; padding: 11px 16px; }
-    .btn-accent { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .btn-ok { background: var(--green-bg); border-color: #86efac; color: var(--green-text); }
-    .btn-danger { background: var(--danger-bg); border-color: #fca5a5; color: var(--danger-text); }
-    .btn-sm { padding: 6px 10px; font-size: 0.78rem; border-radius: 8px; }
-    .count-badge { background: var(--primary); color: #fff; font-size: 0.72rem; padding: 2px 7px; border-radius: 999px; }
-    .login-wrap { max-width: 420px; margin: 72px auto; padding: 0 20px; }
-    .login-card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); padding: 32px; }
-    .field { margin-bottom: 14px; }
-    label { display: block; font-size: 0.82rem; font-weight: 600; color: #334155; margin-bottom: 6px; }
-    input[type="text"], input[type="password"], input.reply, select, textarea { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 0.9rem; background: var(--surface-2); }
-    .error-box, .size-warn { display: none; background: var(--danger-bg); color: var(--danger-text); border-radius: 10px; padding: 10px 12px; font-size: 0.83rem; font-weight: 700; margin-top: 10px; }
-    .error-box.show, .size-warn.show { display: block; }
-    .workspace { display: none; max-width: 1280px; margin: 26px auto; padding: 0 24px 48px; }
-    .workspace.active { display: block; }
-    .dev-layout { display: grid; grid-template-columns: 390px 1fr; gap: 24px; align-items: start; }
-    @media (max-width: 960px) { .dev-layout { grid-template-columns: 1fr; } }
-    .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px; }
-    .dropzone { border: 1.5px dashed #cbd5e1; border-radius: 12px; padding: 18px 14px; text-align: center; background: var(--surface-2); cursor: pointer; }
-    .dropzone input { display: none; }
-    .upload-status-box { display: none; margin-top: 14px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); }
-    .upload-status-box.show { display: block; }
-    .upload-status-row { display: flex; justify-content: space-between; font-size: 0.82rem; font-weight: 600; margin-bottom: 8px; }
-    .progress-track { width: 100%; height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
-    .progress-fill { height: 100%; width: 0%; background: var(--primary); transition: width 0.15s linear; }
-    .upload-status-box.done { border-color: #86efac; background: #f0fdf4; color: var(--green-text); }
-    .upload-status-box.done .progress-fill { background: #16a34a; }
-    .storage-alert { display: none; margin-bottom: 14px; padding: 12px 14px; border-radius: 12px; background: var(--danger-bg); color: var(--danger-text); border: 1px solid #fca5a5; font-size: 0.84rem; font-weight: 700; }
-    .storage-alert.show { display: block; }
-    .tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 14px; margin-bottom: 16px; flex-wrap: wrap; }
-    .tab { border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); padding: 8px 15px; border-radius: 10px; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
-    .tab.active { background: var(--primary-soft); border-color: #99f6e4; color: var(--primary); }
-    .list, .tickets { display: grid; gap: 12px; }
-    .content-item, .ticket { border: 1px solid var(--line); border-radius: 12px; padding: 15px 16px; background: var(--surface); }
-    .content-item.storage-highlight, .ticket.storage-highlight { border-color: #ef4444; background: #fef2f2; }
-    .content-item { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; cursor: pointer; }
-    .ticket-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .correction-box { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); font-size: 0.89rem; white-space: pre-wrap; }
-    .ticket-actions { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); z-index: 60; align-items: center; justify-content: center; padding: 20px; }
-    .modal-backdrop.open { display: flex; }
-    .modal { width: 100%; max-width: 880px; background: var(--surface); border-radius: 16px; overflow: hidden; max-height: 92vh; display: flex; flex-direction: column; }
-    .modal-head { padding: 16px 20px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-    .modal-body { padding: 20px; overflow-y: auto; }
-    iframe { width: 100%; height: 390px; border: 0; border-radius: 12px; background: #0b0f14; margin-bottom: 12px; }
-    .player-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
-    .time-group { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; }
-    .time-group input { width: 52px; border: 0; background: transparent; text-align: center; font-size: 0.84rem; font-weight: 700; }
-    .qc-row-split { display: grid; grid-template-columns: 180px 1fr; gap: 12px; margin-bottom: 12px; }
-    .toast { position: fixed; right: 22px; bottom: 22px; background: #0f172a; color: #fff; padding: 12px 16px; border-radius: 10px; font-size: 0.85rem; opacity: 0; transition: all 0.2s ease; z-index: 80; }
-    .toast.show { opacity: 1; }
-  </style>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VR QC Portal</title>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef3f4;--card:#fff;--ink:#1f3037;--mute:#64767d;--line:#d6e0e2;--main:#2f7d7a;--bad:#b4473d;--warn:#fff3d6}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font:15px/1.5 Figtree,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;gap:10px;align-items:center;padding:12px 20px;background:var(--card);border-bottom:1px solid var(--line)}
+header b{margin-right:auto;font-size:18px}
+main{max-width:1000px;margin:20px auto;padding:0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
+input,select,textarea{width:100%;padding:10px;margin:4px 0 10px;border:1px solid var(--line);border-radius:8px;font:inherit}
+button{font:600 14px Figtree,sans-serif;padding:9px 15px;border:0;border-radius:9px;background:#e3ecee;color:var(--ink);cursor:pointer;box-shadow:0 4px 0 #c3d2d5;transition:transform .07s,box-shadow .07s}
+button:active{transform:translateY(4px);box-shadow:0 0 0 #c3d2d5}
+button:disabled{opacity:.5}button:focus-visible{outline:3px solid #e2a93b}
+.go{background:var(--main);color:#fff;box-shadow:0 4px 0 #1f5654}
+.bad{background:var(--bad);color:#fff;box-shadow:0 4px 0 #822f28}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.row h3{margin:0 auto 0 0;font-size:16px}
+small{color:var(--mute)}
+.bar{height:10px;background:var(--line);border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--main)}
+.alert{background:var(--warn);border-color:#e2a93b;font-weight:600}
+pre{white-space:pre-wrap;font:inherit;background:var(--bg);padding:10px;border-radius:8px}
+.ts{color:var(--main);font-weight:700;cursor:pointer;text-decoration:underline}
+dialog{width:min(900px,96vw);border:0;border-radius:14px;padding:16px}dialog::backdrop{background:#1f3037aa}
+video,iframe{width:100%;aspect-ratio:16/9;border:0;background:#000;border-radius:10px}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:9px}
+</style>
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand-lockup">
-        <div class="logo-frame"><img src="./Website%20logo.png" alt="Kapture Reality Logo" /></div>
-        <div class="portal-meta">
-          <h1>VR QC Portal</h1>
-          <p id="driveUsageLabel">Max 500 MB per video • Google Drive (3 GB Auto-Maintained)</p>
-        </div>
-      </div>
-      <div class="header-actions">
-        <span class="chip" id="sessionChip"></span>
-        <button class="btn btn-sm" id="refreshBtn" type="button" style="display:none;">Sync</button>
-        <button class="btn" id="logoutBtn" type="button" style="display:none;">Sign Out</button>
-      </div>
-    </div>
-  </header>
-
-  <section class="login-wrap" id="loginView">
-    <div class="login-card">
-      <h2 style="margin-bottom:6px;">Sign In</h2>
-      <div class="error-box" id="loginError"></div>
-      <form id="loginForm">
-        <div class="field"><label for="username">Email</label><input id="username" type="text" required /></div>
-        <div class="field"><label for="password">Password</label><input id="password" type="password" required /></div>
-        <button class="btn btn-primary" type="submit">Sign In</button>
-      </form>
-    </div>
-  </section>
-
-  <main class="workspace" id="qcWorkspace">
-    <section class="card">
-      <div class="storage-alert" id="qcStorageAlertBox"></div>
-      <div class="tabs">
-        <button class="tab active" data-tab="pending" type="button">Pending <span class="count-badge" id="pendingCount">0</span></button>
-        <button class="tab" data-tab="reviewed" type="button">Reviewed <span class="count-badge" id="reviewedCount" style="background:#475569;">0</span></button>
-      </div>
-      <div class="list" id="contentList"></div>
-    </section>
-  </main>
-
-  <main class="workspace" id="devWorkspace">
-    <div class="storage-alert" id="devStorageAlertBox"></div>
-    <div class="dev-layout">
-      <section class="card">
-        <h2>Upload VR Content</h2>
-        <p style="font-size:0.83rem;color:var(--muted);margin:4px 0 16px;">Up to 500 MB per video. Google Drive folder stays auto-maintained at 3 GB.</p>
-        <form id="uploadForm">
-          <div class="field"><label for="contentName">Content Name</label><input id="contentName" type="text" required /></div>
-          <div class="field">
-            <label>Upload Video File (Max 500 MB)</label>
-            <label class="dropzone" for="videoFile">
-              <input id="videoFile" type="file" accept="video/*" required />
-              <div id="fileLabel" style="font-weight:600;">Select or drop a VR video</div>
-            </label>
-            <div class="size-warn" id="sizeWarn">File exceeds 500 MB! Not supported.</div>
-          </div>
-          <button class="btn btn-primary" id="uploadSubmitBtn" type="submit">Send to QC</button>
-        </form>
-        <div class="upload-status-box" id="uploadStatusBox">
-          <div class="upload-status-row"><span id="uploadStatusText">Preparing...</span><span id="uploadPercentText">0%</span></div>
-          <div class="progress-track"><div class="progress-fill" id="uploadProgressFill"></div></div>
-        </div>
-      </section>
-
-      <section class="card">
-        <div class="tabs">
-          <button class="tab dev-tab active" data-filter="all" type="button">All</button>
-          <button class="tab dev-tab" data-filter="Pending QC" type="button">Pending QC</button>
-          <button class="tab dev-tab" data-filter="Action Required" type="button">Action Required</button>
-          <button class="tab dev-tab" data-filter="In Progress" type="button">In Progress</button>
-          <button class="tab dev-tab" data-filter="Resolved" type="button">Resolved</button>
-        </div>
-        <div class="tickets" id="ticketList"></div>
-      </section>
-    </div>
-  </main>
-
-  <div class="modal-backdrop" id="reviewModal">
-    <div class="modal">
-      <div class="modal-head">
-        <div>
-          <h3 id="modalTitle" style="font-size:1rem;"></h3>
-          <div id="modalMeta" style="font-size:0.8rem;color:var(--muted);"></div>
-        </div>
-        <div style="display:flex;gap:8px;">
-          <button class="btn btn-danger btn-sm" id="revokeReviewBtn" type="button" style="display:none;">Revoke Review</button>
-          <button class="btn btn-sm" id="closeModal" type="button">Close</button>
-        </div>
-      </div>
-      <div class="modal-body">
-        <iframe id="reviewFrame" allow="autoplay"></iframe>
-        <div class="player-toolbar">
-          <button class="btn btn-sm" type="button" id="back5Btn">-5s</button>
-          <button class="btn btn-sm" type="button" id="fwd5Btn">+5s</button>
-          <div class="time-group">
-            <input id="minInput" type="number" min="0" max="999" value="0" /><span>m</span>
-            <input id="secInput" type="number" min="0" max="59" value="0" /><span>s</span>
-          </div>
-          <button class="btn btn-sm btn-accent" type="button" id="insertTsBtn">Insert Timestamp</button>
-        </div>
-        <form id="correctionForm">
-          <div class="qc-row-split">
-            <div>
-              <label for="severitySelect">Severity</label>
-              <select id="severitySelect">
-                <option value="Minor">Minor</option>
-                <option value="Major">Major</option>
-                <option value="Approved">Approved</option>
-              </select>
-            </div>
-            <div>
-              <label for="correctionText">Corrections</label>
-              <textarea id="correctionText" rows="5"></textarea>
-            </div>
-          </div>
-          <button class="btn btn-primary" type="submit">Submit Review</button>
-        </form>
-      </div>
-    </div>
+<header><b>VR QC Portal</b><small id="who"></small><button id="refresh" hidden>Refresh</button><button id="logout" hidden>Log out</button></header>
+<main>
+  <form class="card" id="login" style="max-width:380px;margin:40px auto">
+    <h2>Sign in</h2>
+    <input id="email" type="email" placeholder="Email" required><input id="pass" type="password" placeholder="Password" required>
+    <button class="go">Sign in</button>
+  </form>
+  <div id="app" hidden>
+    <div class="card"><div class="bar"><i id="useBar"></i></div><small id="useText"></small></div>
+    <div class="card alert" id="alert" hidden></div>
+    <form class="card" id="upload" hidden>
+      <input id="cname" placeholder="Content name" required><input id="file" type="file" accept="video/*" required>
+      <button class="go" id="upBtn">Upload video</button>
+      <div class="row"><small id="upText">Max 500 MB</small></div><div class="bar"><i id="upBar"></i></div>
+    </form>
+    <div class="row" id="tabs" style="margin-bottom:14px"></div>
+    <div id="list"></div>
   </div>
+</main>
+<dialog id="dlg">
+  <div class="row"><h3 id="title"></h3><button id="close">Close</button></div>
+  <video id="video" controls playsinline preload="auto"></video><iframe id="frame" allow="autoplay" hidden></iframe>
+  <div class="row"><button data-skip="-5">Back 5s</button><button data-skip="5">Forward 5s</button><button class="go" id="stamp">Insert timestamp</button></div>
+  <div id="manual" hidden><small>Live timestamp needs the API key. Type the time (mm:ss):</small><input id="mtime" placeholder="00:00"></div>
+  <form id="review">
+    <select id="verdict"><option>Minor</option><option>Major</option><option>Approved</option></select>
+    <textarea id="notes" rows="6" placeholder="Questions and corrections"></textarea>
+    <button class="go">Send to developer</button> <button type="button" class="bad" id="unreview">Revoke review</button>
+  </form>
+  <pre id="readonly"></pre>
+</dialog>
+<div id="toast" hidden></div>
+<script>
+const CONFIG = {
+  URL: "https://script.google.com/macros/s/AKfycbwsWsALZanF2RT-dUUAXwReILFgUrAdGxnWq1zJ11Jg__yEhe73bSFXVU6jWxa7o6r0lg/exec",
+  API_KEY: "", // Google Drive API key (instant play + live timestamp)
+  CHUNK: 8 * 1024 * 1024
+};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const mmss = t => [Math.floor(t / 60), Math.floor(t % 60)].map(n => String(n).padStart(2, "0")).join(":");
+let me = JSON.parse(sessionStorage.getItem("qc2") || "null"), items = [], tab = "", current = null, busy = false, audio;
 
-  <div class="toast" id="toast"></div>
+function beep(...notes) {
+  audio ||= new AudioContext();
+  notes.forEach((f, i) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .09;
+    o.frequency.value = f; g.gain.setValueAtTime(.08, t); g.gain.exponentialRampToValueAtTime(.001, t + .12);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .13);
+  });
+}
+function toast(m, bad) {
+  $("toast").textContent = m; $("toast").hidden = false; beep(...(bad ? [300, 220] : [660, 880]));
+  clearTimeout(toast.t); toast.t = setTimeout(() => $("toast").hidden = true, 4500);
+}
+async function api(action, data = {}, tries = 1) {
+  for (let i = 1; ; i++) {
+    try {
+      const r = await (await fetch(CONFIG.URL, { method: "POST", body: JSON.stringify({ action, token: me?.token, ...data }) })).json();
+      if (r.ok) return r;
+      if (r.error === "SESSION") { logout(); r.error = "Session ended. Sign in again."; }
+      throw Object.assign(new Error(r.error), { final: true });
+    } catch (e) { if (e.final || i >= tries) throw e; await new Promise(f => setTimeout(f, 1500 * i)); }
+  }
+}
+async function act(action, data, msg) {
+  try { await api(action, data); toast(msg); $("dlg").close(); await sync(); }
+  catch (e) { toast(e.message, true); }
+}
+function logout() { me = null; sessionStorage.removeItem("qc2"); show(); }
+function show() {
+  $("login").hidden = !!me; $("app").hidden = $("logout").hidden = $("refresh").hidden = !me;
+  $("who").textContent = me ? `${me.label} (${me.user})` : "";
+  if (!me) return $("dlg").close();
+  $("upload").hidden = me.role !== "developer";
+  const tabs = me.role === "qc" ? ["pending", "reviewed"] : ["All", "Pending QC", "Action Required", "In Progress", "Resolved", "Approved"];
+  tab = tabs[0];
+  $("tabs").innerHTML = tabs.map(t => `<button data-tab="${t}" class="${t === tab ? "go" : ""}">${t}</button>`).join("");
+  sync();
+}
+async function sync() {
+  if (!me) return;
+  try {
+    const r = await api("sync"); items = r.queue.reverse();
+    const gb = n => (n / 1024 ** 3).toFixed(2);
+    $("useBar").style.width = Math.min(100, r.used / r.limit * 100) + "%";
+    $("useText").textContent = `Drive folder: ${gb(r.used)} of ${gb(r.limit)} GB used`;
+    $("alert").hidden = r.used < r.warn;
+    $("alert").textContent = "Storage is almost full. Developers: delete old videos. Uploads stop at 3 GB. If a developer can’t be reached, the tester can delete.";
+    render();
+  } catch (e) { toast(e.message, true); }
+}
+function render() {
+  if (document.activeElement?.classList.contains("reply")) return;
+  const list = items.filter(x => me.role === "qc" ? x.status === tab && x.stored !== false : tab === "All" || x.devStatus === tab);
+  $("list").innerHTML = list.map(x => {
+    const has = x.stored !== false && x.driveFileId, dev = me.role === "developer";
+    const btn = (a, label, cls = "") => `<button class="${cls}" data-act="${a}" data-id="${esc(x.id)}">${label}</button>`;
+    return `<div class="card"><div class="row"><h3>${esc(x.name)}</h3><b>${esc(x.devStatus)}</b></div>
+      <small>${esc(x.fileName)}, ${Number(x.sizeMb).toFixed(1)} MB, ${esc(x.uploadedBy)}${has ? "" : ", video deleted"}</small>
+      ${x.correction ? `<pre>${stamps(x)}</pre>` : ""}${x.devReply ? `<small>Developer note: ${esc(x.devReply)}</small>` : ""}
+      ${dev && x.status === "reviewed" && x.devStatus !== "Approved" ? `<input class="reply" id="r-${esc(x.id)}" placeholder="Fix note" value="${esc(x.devReply)}">` : ""}
+      <div class="row">${has ? btn("open", me.role === "qc" ? "Review video" : "Play video", "go") : ""}
+      ${dev && x.status === "reviewed" && x.devStatus !== "Approved" ? btn("In Progress", "In progress") + btn("Resolved", "Resolved") : ""}
+      ${dev && x.status === "pending" ? btn("revoke", "Revoke", "bad") : has && me.role !== "qc" ? btn("deleteFile", "Delete video", "bad") : ""}</div></div>`;
+  }).join("") || `<div class="card">Nothing here yet.</div>`;
+}
+const stamps = x => esc(x.correction).replace(/\[(\d+):(\d\d)\]/g, (s, m, sec) => `<span class="ts" data-act="open" data-id="${esc(x.id)}" data-t="${+m * 60 + +sec}">${s}</span>`);
 
-  <script>
-    const CONFIG = {
-      APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbwsWsALZanF2RT-dUUAXwReILFgUrAdGxnWq1zJ11Jg__yEhe73bSFXVU6jWxa7o6r0lg/exec",
-      MAX_FILE_MB: 500,
-      CHUNK_BYTES: 1024 * 1024
-    };
-    const SESSION_KEY = "kapture_auth_session_drive_v1";
-    let activeTab = "pending", activeFilter = "all", activeItemId = null;
-    let items = [], tickets = [], isUploading = false;
+function openVideo(x, t = 0) {
+  if (x.stored === false) return toast("This video was deleted.", true);
+  current = x;
+  const live = !!CONFIG.API_KEY, v = $("video"), qc = me.role === "qc";
+  v.hidden = !live; $("frame").hidden = live; $("manual").hidden = live || !qc;
+  if (live) { v.src = `https://www.googleapis.com/drive/v3/files/${x.driveFileId}?alt=media&key=${CONFIG.API_KEY}`; v.onloadedmetadata = () => v.currentTime = t; }
+  else $("frame").src = `https://drive.google.com/file/d/${x.driveFileId}/preview`;
+  $("title").textContent = x.name;
+  $("review").hidden = !qc; $("stamp").hidden = !qc; $("readonly").hidden = qc;
+  document.querySelectorAll("[data-skip]").forEach(b => b.hidden = !live);
+  $("notes").value = x.correction || ""; $("readonly").textContent = x.correction || "No corrections yet.";
+  $("unreview").hidden = x.status !== "reviewed";
+  $("dlg").showModal();
+}
+$("dlg").onclose = () => { $("video").pause(); $("video").removeAttribute("src"); $("video").load(); $("frame").src = "about:blank"; };
+$("video").onerror = () => $("video").getAttribute("src") && toast("Video can’t play. Check the API key, or use MP4 (H.264).", true);
+$("close").onclick = () => $("dlg").close();
+$("stamp").onclick = () => {
+  const n = $("notes"), t = CONFIG.API_KEY ? mmss($("video").currentTime) : $("mtime").value || "00:00";
+  $("video").pause();
+  n.value += (n.value && !n.value.endsWith("\n") ? "\n" : "") + `[${t}] `; n.focus();
+};
+$("review").onsubmit = e => {
+  e.preventDefault();
+  const v = $("verdict").value, text = $("notes").value.trim();
+  if (!text && v !== "Approved") return toast("Type the correction first.", true);
+  act("review", { id: current.id, verdict: v, correction: text || "Approved." }, "Sent to developer");
+};
+$("unreview").onclick = () => act("revokeReview", { id: current.id }, "Review revoked");
 
-    const $ = (id) => document.getElementById(id);
-    const normEmail = (v) => String(v || "").trim().toLowerCase();
-    const getSession = () => {
-      try {
-        const s = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null");
-        return s?.user ? { role: String(s.role).toLowerCase(), label: s.label, user: normEmail(s.user) } : null;
-      } catch (_) { return null; }
-    };
-    const escapeHtml = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    const formatTime = (sec) => { const t = Math.max(0, Math.floor(sec || 0)); return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
-    const showToast = (msg) => { const el = $("toast"); el.textContent = msg; el.classList.add("show"); clearTimeout(showToast._t); showToast._t = setTimeout(() => el.classList.remove("show"), 4200); };
-
-    async function postWithRetry(payload, retries = 2) {
-      for (let attempt = 0; attempt <= retries; attempt++) {
-        try {
-          const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
-            method: "POST",
-            headers: { "Content-Type": "text/plain;charset=utf-8" },
-            body: JSON.stringify(payload)
-          });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return await res.json();
-        } catch (err) {
-          if (attempt === retries) throw err;
-          await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
-        }
-      }
+document.addEventListener("click", e => {
+  const el = e.target.closest("button,.ts"); if (!el) return;
+  beep(520);
+  const { tab: t, act: a, id, skip } = el.dataset;
+  if (t) { tab = t; [...$("tabs").children].forEach(b => b.className = b === el ? "go" : ""); render(); }
+  if (skip) $("video").currentTime += Number(skip);
+  if (!a) return;
+  const x = items.find(i => String(i.id) === id);
+  if (a === "open") openVideo(x, Number(el.dataset.t || 0));
+  else if (a === "revoke" || a === "deleteFile") { if (confirm(`Delete “${x.name}” from Drive?`)) act(a, { id }, "Video deleted"); }
+  else act("devStatus", { id, status: a, reply: $("r-" + id)?.value || "" }, "Marked " + a);
+});
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  try { me = await api("login", { email: $("email").value, password: $("pass").value }); sessionStorage.setItem("qc2", JSON.stringify(me)); $("pass").value = ""; show(); }
+  catch (err) { toast(err.message, true); }
+};
+$("upload").onsubmit = async e => {
+  e.preventDefault();
+  const f = $("file").files[0];
+  if (f.size > 500 * 1024 * 1024) return toast("File is over 500 MB.", true);
+  busy = true; $("upBtn").disabled = true; $("upText").textContent = "Starting…";
+  try {
+    const { uploadId } = await api("initUpload", { name: $("cname").value.trim(), fileName: f.name, mime: f.type, size: f.size });
+    for (let start = 0; start < f.size; start += CONFIG.CHUNK) {
+      const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1]); r.onerror = no; r.readAsDataURL(f.slice(start, start + CONFIG.CHUNK)); });
+      await api("chunk", { uploadId, start, data }, 3);
+      const p = Math.round(Math.min(f.size, start + CONFIG.CHUNK) / f.size * 100);
+      $("upBar").style.width = p + "%"; $("upText").textContent = `Uploading ${p}%. Keep this page open.`;
     }
-
-    function setProgress(pct, text, done = false) {
-      const box = $("uploadStatusBox");
-      box.classList.add("show");
-      box.classList.toggle("done", done);
-      $("uploadPercentText").textContent = `${pct}%`;
-      $("uploadStatusText").textContent = text;
-      $("uploadProgressFill").style.width = `${pct}%`;
-    }
-
-    function blobToBase64(blob) {
-      return new Promise((resolve, reject) => {
-        const r = new FileReader();
-        r.onload = () => resolve(String(r.result).split(",")[1] || "");
-        r.onerror = () => reject(r.error);
-        r.readAsDataURL(blob);
-      });
-    }
-
-    async function uploadToDriveChunked(file) {
-      const totalChunks = Math.ceil(file.size / CONFIG.CHUNK_BYTES);
-      const init = await postWithRetry({
-        action: "initUpload",
-        fileName: file.name,
-        mimeType: file.type || "video/mp4",
-        sizeBytes: file.size,
-        totalChunks
-      });
-      if (!init?.ok) throw new Error(init?.error || "Init upload failed");
-
-      for (let i = 0; i < totalChunks; i++) {
-        const slice = file.slice(i * CONFIG.CHUNK_BYTES, Math.min(file.size, (i + 1) * CONFIG.CHUNK_BYTES));
-        const base64 = await blobToBase64(slice);
-        const ch = await postWithRetry({ action: "uploadChunk", uploadId: init.uploadId, chunkIndex: i, base64 });
-        if (!ch?.ok) throw new Error(ch?.error || `Chunk ${i} failed`);
-        const pct = Math.min(96, Math.round(((i + 1) / totalChunks) * 96));
-        setProgress(pct, `Uploading to Drive (${i + 1}/${totalChunks})...`, false);
-      }
-
-      setProgress(98, "Finalizing Drive file & 3 GB check...", false);
-      const done = await postWithRetry({
-        action: "finalizeUpload",
-        uploadId: init.uploadId,
-        totalChunks,
-        fileName: file.name,
-        mimeType: file.type || "video/mp4"
-      });
-      if (!done?.ok) throw new Error(done?.error || "Finalize failed");
-      setProgress(100, "Uploaded to Drive — 100% Done", true);
-      return done;
-    }
-
-    async function pullRemoteSync() {
-      const s = getSession(); if (!s) return;
-      const data = await postWithRetry({ action: "sync", user: s.user, role: s.role }, 1);
-      if (!data?.ok) return;
-      items = data.queue || [];
-      tickets = data.tickets || [];
-      if (typeof data.folderUsedGb === "number") {
-        $("driveUsageLabel").textContent = `Max 500 MB per video • Drive Used: ${data.folderUsedGb} / ${data.folderLimitGb || 3} GB`;
-      }
-      render();
-    }
-
-    function applyView() {
-      const s = getSession();
-      $("loginView").style.display = s ? "none" : "block";
-      $("qcWorkspace").classList.toggle("active", s?.role === "qc");
-      $("devWorkspace").classList.toggle("active", s?.role === "developer");
-      $("logoutBtn").style.display = s ? "inline-flex" : "none";
-      $("refreshBtn").style.display = s ? "inline-flex" : "none";
-      $("sessionChip").style.display = s ? "inline-flex" : "none";
-      if (!s) return;
-      $("sessionChip").textContent = `${s.label || s.role} • ${s.user}`;
-      pullRemoteSync();
-    }
-
-    $("loginForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const auth = await postWithRetry({ action: "login", email: normEmail($("username").value), password: $("password").value }, 1);
-      if (!auth?.ok) { $("loginError").textContent = auth?.error || "Login failed"; $("loginError").classList.add("show"); return; }
-      $("loginError").classList.remove("show");
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify({ role: auth.role, label: auth.label, user: auth.user }));
-      applyView();
-    });
-
-    $("logoutBtn").addEventListener("click", () => { sessionStorage.removeItem(SESSION_KEY); items = []; tickets = []; closeReview(); applyView(); });
-    $("refreshBtn").addEventListener("click", () => { pullRemoteSync(); showToast("Synced"); });
-
-    function render() {
-      const s = getSession(); if (!s) return;
-      const flagged = items.filter((x) => x.storageFlag === "DELETE_STORAGE_ISSUE");
-
-      if (s.role === "qc") {
-        const qcAlert = $("qcStorageAlertBox");
-        qcAlert.classList.toggle("show", flagged.length > 0);
-        if (flagged.length) {
-          qcAlert.textContent = `3 GB Storage Highlight: Owner permission blocked auto-delete for ${flagged.map((f) => f.name).join(", ")}. Ask uploader/developer to revoke.`;
-        }
-        $("pendingCount").textContent = items.filter((x) => x.status === "pending").length;
-        $("reviewedCount").textContent = items.filter((x) => x.status === "reviewed").length;
-        const list = items.filter((x) => x.status === activeTab);
-        $("contentList").innerHTML = list.length ? list.map((item) => `
-          <div class="content-item ${item.storageFlag === "DELETE_STORAGE_ISSUE" ? "storage-highlight" : ""}" onclick="openReview('${escapeHtml(item.id)}')">
-            <div>
-              <div style="font-weight:700;">${escapeHtml(item.name)}</div>
-              <div style="font-size:0.8rem;color:var(--muted);">${escapeHtml(item.fileName)} • ${Number(item.sizeMb || 0).toFixed(1)} MB</div>
-              ${item.storageFlag === "DELETE_STORAGE_ISSUE" ? `<div style="color:#991b1b;font-weight:700;font-size:0.78rem;margin-top:4px;">Storage Highlight: Delete/Revoke needed</div>` : ""}
-            </div>
-            <span style="font-size:0.78rem;font-weight:700;">${escapeHtml(item.status)}</span>
-          </div>
-        `).join("") : `<div style="text-align:center;padding:36px;color:var(--muted);">No ${activeTab} content.</div>`;
-      }
-
-      if (s.role === "developer") {
-        const devAlert = $("devStorageAlertBox");
-        devAlert.classList.toggle("show", flagged.length > 0);
-        if (flagged.length) {
-          devAlert.textContent = `3 GB Storage Highlight: Please revoke/delete ${flagged.map((f) => f.name).join(", ")} from Drive.`;
-        }
-        const ticketMap = new Map(tickets.map((t) => [String(t.queueId || t.id), t]));
-        const feed = items.map((it) => {
-          const t = ticketMap.get(String(it.id));
-          return {
-            id: t?.id || it.id, queueId: it.id, contentName: it.name, fileName: it.fileName,
-            correction: t?.correction || "Uploaded to Drive and waiting for QC review.",
-            devStatus: t?.devStatus || "Pending QC", devReply: t?.devReply || "",
-            isReviewed: Boolean(t), storageFlag: it.storageFlag || ""
-          };
-        }).filter((row) => activeFilter === "all" ? true : row.devStatus === activeFilter);
-
-        $("ticketList").innerHTML = feed.length ? feed.map((t) => `
-          <div class="ticket ${t.storageFlag === "DELETE_STORAGE_ISSUE" ? "storage-highlight" : ""}">
-            <div class="ticket-head">
-              <div>
-                <div style="font-weight:700;">${escapeHtml(t.contentName)}</div>
-                <div style="font-size:0.8rem;color:var(--muted);">${escapeHtml(t.fileName)}</div>
-              </div>
-              <span style="font-size:0.78rem;font-weight:700;">${escapeHtml(t.devStatus)}</span>
-            </div>
-            <div class="correction-box">${escapeHtml(t.correction)}</div>
-            <div class="ticket-actions">
-              ${t.isReviewed ? `
-                <input class="reply" id="reply-${escapeHtml(t.id)}" type="text" value="${escapeHtml(t.devReply)}" placeholder="Optional fix note..." />
-                <button class="btn" type="button" onclick="setStatus('${escapeHtml(t.id)}','${escapeHtml(t.queueId)}','${escapeHtml(t.contentName)}','${escapeHtml(t.fileName)}','In Progress')">In Progress</button>
-                <button class="btn btn-ok" type="button" onclick="setStatus('${escapeHtml(t.id)}','${escapeHtml(t.queueId)}','${escapeHtml(t.contentName)}','${escapeHtml(t.fileName)}','Resolved')">Resolved</button>
-              ` : `
-                <button class="btn btn-danger btn-sm" type="button" onclick="revokeSubmission('${escapeHtml(t.queueId)}')">Revoke</button>
-              `}
-            </div>
-          </div>
-        `).join("") : `<div style="text-align:center;padding:36px;color:var(--muted);">No items in this view.</div>`;
-      }
-    }
-
-    function openReview(id) {
-      const item = items.find((x) => String(x.id) === String(id));
-      if (!item) return;
-      activeItemId = item.id;
-      $("modalTitle").textContent = item.name;
-      $("modalMeta").textContent = `${item.fileName} • Developer: ${item.uploadedBy}`;
-      $("correctionText").value = item.correction || "";
-      $("revokeReviewBtn").style.display = item.status === "reviewed" ? "inline-flex" : "none";
-      $("reviewFrame").src = item.videoUrl || (item.driveFileId ? `https://drive.google.com/file/d/${item.driveFileId}/preview` : "");
-      $("reviewModal").classList.add("open");
-    }
-
-    function closeReview() {
-      $("reviewModal").classList.remove("open");
-      $("reviewFrame").src = "";
-      activeItemId = null;
-    }
-
-    function getSec() {
-      return Math.max(0, Number($("minInput").value || 0)) * 60 + Math.min(59, Math.max(0, Number($("secInput").value || 0)));
-    }
-    function setSec(t) {
-      const v = Math.max(0, Math.floor(t));
-      $("minInput").value = Math.floor(v / 60);
-      $("secInput").value = v % 60;
-    }
-    $("back5Btn").addEventListener("click", () => setSec(getSec() - 5));
-    $("fwd5Btn").addEventListener("click", () => setSec(getSec() + 5));
-    $("insertTsBtn").addEventListener("click", () => {
-      const ta = $("correctionText");
-      const stamp = `[${formatTime(getSec())}] `;
-      ta.value += (ta.value && !ta.value.endsWith("\n") ? "\n" : "") + stamp;
-      ta.focus();
-    });
-
-    $("uploadForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const s = getSession();
-      const file = $("videoFile").files[0];
-      const name = $("contentName").value.trim();
-      if (!s || !file || !name) return;
-      const over = (file.size / (1024 * 1024)) > CONFIG.MAX_FILE_MB;
-      $("sizeWarn").classList.toggle("show", over);
-      if (over) return;
-
-      isUploading = true;
-      $("uploadSubmitBtn").disabled = true;
-      setProgress(1, "Starting Drive upload...", false);
-      try {
-        const uploaded = await uploadToDriveChunked(file);
-        const flag = (uploaded.retentionWarnings && uploaded.retentionWarnings.length) ? "DELETE_STORAGE_ISSUE" : "";
-        const item = {
-          id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
-          name, fileName: file.name, sizeMb: file.size / (1024 * 1024),
-          driveFileId: uploaded.driveFileId, videoUrl: uploaded.videoUrl,
-          uploadedBy: s.user, status: "pending", devStatus: "Pending QC", storageFlag: flag
-        };
-        const res = await postWithRetry({ action: "uploadMeta", actor: s.user, item });
-        if (!res?.ok) throw new Error(res?.error || "Sheet sync failed");
-        showToast("Uploaded to Drive & sent to QC");
-        $("uploadForm").reset();
-        $("fileLabel").textContent = "Select or drop a VR video";
-        await pullRemoteSync();
-      } catch (err) {
-        setProgress(0, err.message || "Upload failed", false);
-        showToast(err.message || "Upload failed");
-      } finally {
-        isUploading = false;
-        $("uploadSubmitBtn").disabled = false;
-      }
-    });
-
-    async function revokeSubmission(queueId) {
-      const s = getSession();
-      const res = await postWithRetry({ action: "revokeSubmission", queueId, actor: s?.user || "" });
-      if (!res?.ok) { showToast(res?.error || "Revoke failed"); return; }
-      showToast(res.blockedIds?.length ? "Revoked in portal (owner permission blocked Drive delete)" : "Revoked & deleted from Drive");
-      await pullRemoteSync();
-    }
-
-    $("correctionForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const s = getSession();
-      const item = items.find((x) => String(x.id) === String(activeItemId));
-      if (!s || !item) return;
-      const correction = `[${$("severitySelect").value}] ${$("correctionText").value.trim() || "Approved."}`;
-      const reviewedAt = new Date().toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-      const ticketId = item.ticketId || `t_${Date.now()}`;
-      await postWithRetry({
-        action: "submitReview", actor: s.user,
-        item: { ...item, status: "reviewed", correction, ticketId },
-        ticket: { id: ticketId, queueId: item.id, contentName: item.name, fileName: item.fileName, uploadedBy: item.uploadedBy, reviewedBy: s.user, correction, reviewedAt, devStatus: "Action Required" }
-      });
-      closeReview(); showToast("Review sent"); await pullRemoteSync();
-    });
-
-    $("revokeReviewBtn").addEventListener("click", async () => {
-      const item = items.find((x) => String(x.id) === String(activeItemId));
-      if (!item) return;
-      await postWithRetry({ action: "revokeReview", queueId: item.id, ticketId: item.ticketId || "" });
-      closeReview(); showToast("Review revoked"); await pullRemoteSync();
-    });
-
-    async function setStatus(id, queueId, contentName, fileName, devStatus) {
-      const s = getSession();
-      const devReply = document.getElementById(`reply-${id}`)?.value.trim() || "";
-      await postWithRetry({ action: "updateTicket", actor: s?.user || "", ticket: { id, queueId, contentName, fileName, devStatus, devReply, resolvedBy: s?.user || "" } });
-      showToast(`Marked ${devStatus}`); await pullRemoteSync();
-    }
-
-    document.querySelectorAll("#qcWorkspace .tab").forEach((t) => t.addEventListener("click", () => { document.querySelectorAll("#qcWorkspace .tab").forEach((x) => x.classList.remove("active")); t.classList.add("active"); activeTab = t.dataset.tab; render(); }));
-    document.querySelectorAll("#devWorkspace .tab").forEach((t) => t.addEventListener("click", () => { document.querySelectorAll("#devWorkspace .tab").forEach((x) => x.classList.remove("active")); t.classList.add("active"); activeFilter = t.dataset.filter; render(); }));
-    $("closeModal").addEventListener("click", closeReview);
-    setInterval(() => { if (getSession() && !isUploading) pullRemoteSync(); }, 15000);
-    applyView();
-  </script>
+    $("upload").reset(); $("upText").textContent = "Uploaded. Waiting for QC review."; toast("Uploaded to Drive");
+    await sync();
+  } catch (err) { $("upText").textContent = err.message; toast(err.message, true); }
+  finally { busy = false; $("upBtn").disabled = false; }
+};
+$("logout").onclick = logout; $("refresh").onclick = sync;
+onbeforeunload = e => { if (busy) e.preventDefault(); };
+setInterval(() => { if (!busy && !$("dlg").open) sync(); }, 30000);
+show();
+</script>
 </body>
 </html>
