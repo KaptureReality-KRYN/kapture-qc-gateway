@@ -5,7 +5,7 @@
 <title>Kapture Reality — VR QC Portal</title>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#eef3f4;--card:#fff;--ink:#1f3037;--mute:#64767d;--line:#d6e0e2;--main:#2f7d7a;--bad:#b4473d;--warn:#fff3d6}
+:root{--bg:#f0f2f8;--card:#fff;--ink:#1c2340;--mute:#667091;--line:#dde1ee;--main:#4653b8;--bad:#b4473d;--warn:#fff3d6}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;font:15px/1.5 Figtree,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
 header{display:flex;gap:10px;align-items:center;padding:12px 20px;background:var(--card);border-bottom:1px solid var(--line)}
@@ -17,7 +17,7 @@ input,select,textarea{width:100%;padding:10px;margin:4px 0 10px;border:1px solid
 button{font:600 14px Figtree,sans-serif;padding:9px 15px;border:0;border-radius:9px;background:#e3ecee;color:var(--ink);cursor:pointer;box-shadow:0 4px 0 #c3d2d5;transition:transform .07s,box-shadow .07s}
 button:active{transform:translateY(4px);box-shadow:0 0 0 #c3d2d5}
 button:disabled{opacity:.5}button:focus-visible{outline:3px solid #e2a93b}
-.go{background:var(--main);color:#fff;box-shadow:0 4px 0 #1f5654}
+.go{background:var(--main);color:#fff;box-shadow:0 4px 0 #303a8a}
 .bad{background:var(--bad);color:#fff;box-shadow:0 4px 0 #822f28}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
 .row h3{margin:0 auto 0 0;font-size:16px}
@@ -26,9 +26,15 @@ small{color:var(--mute)}
 .alert{background:var(--warn);border-color:#e2a93b;font-weight:600}
 pre{white-space:pre-wrap;font:inherit;background:var(--bg);padding:10px;border-radius:8px}
 .ts{color:var(--main);font-weight:700;cursor:pointer;text-decoration:underline}
-dialog{width:min(900px,96vw);border:0;border-radius:14px;padding:16px}dialog::backdrop{background:#1f3037aa}
+dialog{width:min(900px,96vw);border:0;border-radius:14px;padding:16px}dialog::backdrop{background:#1c2340bb}
 video,iframe{width:100%;aspect-ratio:16/9;border:0;background:#000;border-radius:10px}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:9px}
+header{background:linear-gradient(110deg,#171d3a,#2c3570);color:#fff;border:0;position:sticky;top:0;z-index:2}header small{color:#c9cff5}
+.card{box-shadow:0 8px 24px #1c234012}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}.stats .card{margin:0}.stats b{display:block;font-size:26px}
+.steps{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:12px 0}.steps span{border-top:5px solid var(--line);font-size:12px;color:var(--mute);padding-top:4px}.steps .on{border-color:var(--main);color:var(--ink);font-weight:700}
+.pill{padding:3px 12px;border-radius:20px;font-size:13px;font-weight:700;background:#e8eaf6}.pill.changes{background:#fde6e2;color:#8d2f26}.pill.package{background:#ece3fb;color:#58309b}.pill.approved,.pill.completed{background:#dff3e6;color:#1d6b3c}.pill.review{background:var(--warn);color:#7a5200}
+summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
 </style>
 </head>
 <body>
@@ -42,11 +48,10 @@ video,iframe{width:100%;aspect-ratio:16/9;border:0;background:#000;border-radius
   <div id="app" hidden>
     <div class="card"><div class="bar"><i id="useBar"></i></div><small id="useText"></small></div>
     <div class="card alert" id="alert" hidden></div>
-    <form class="card" id="upload" hidden>
-      <input id="cname" placeholder="Content name" required><input id="file" type="file" accept="video/*" required>
-      <button class="go" id="upBtn">Upload video</button>
-      <div class="row"><small id="upText">Max 500 MB</small></div><div class="bar"><i id="upBar"></i></div>
-    </form>
+    <div class="stats" id="stats"></div>
+    <form class="card" id="create" hidden><h3>New content</h3><input id="cname" placeholder="Content name" required><select id="cdev" required></select><button class="go">Assign content</button></form>
+    <div class="card" id="progress" hidden><small id="upText"></small><div class="bar"><i id="upBar"></i></div></div>
+    <input id="file" type="file" hidden>
     <div class="row" id="tabs" style="margin-bottom:14px"></div>
     <div id="list"></div>
   </div>
@@ -57,9 +62,9 @@ video,iframe{width:100%;aspect-ratio:16/9;border:0;background:#000;border-radius
   <div class="row"><button data-skip="-5">Back 5s</button><button data-skip="5">Forward 5s</button><span class="time" id="timeBox"><input id="min" type="number" min="0" value="0" aria-label="Minutes"> min <input id="sec" type="number" min="0" max="59" value="0" aria-label="Seconds"> sec</span><button class="go" id="stamp">Insert timestamp</button></div>
   <small id="manual" hidden>This player can’t report its time. Set minutes and seconds by hand.</small>
   <form id="review">
-    <select id="verdict"><option>Minor</option><option>Major</option><option>Approved</option></select>
+    <select id="verdict"><option>Minor changes</option><option>Major changes</option><option>Approved</option></select>
     <textarea id="notes" rows="6" placeholder="Questions and corrections"></textarea>
-    <button class="go">Send to developer</button> <button type="button" class="bad" id="unreview">Revoke review</button>
+    <button class="go">Send review</button> <button type="button" class="bad" id="unreview">Reopen review</button>
   </form>
   <pre id="readonly"></pre>
 </dialog>
@@ -73,7 +78,7 @@ const CONFIG = {
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const mmss = t => [Math.floor(t / 60), Math.floor(t % 60)].map(n => String(n).padStart(2, "0")).join(":");
-let me = JSON.parse(sessionStorage.getItem("qc2") || "null"), items = [], tab = "", current = null, busy = false, audio;
+let devs = [], pick = null, me = JSON.parse(sessionStorage.getItem("qc2") || "null"), items = [], tab = "", current = null, busy = false, audio;
 
 function beep(...notes) {
   audio ||= new AudioContext();
@@ -106,16 +111,20 @@ function show() {
   $("login").hidden = !!me; $("app").hidden = $("logout").hidden = $("refresh").hidden = !me;
   $("who").textContent = me ? `${me.label} (${me.user})` : "";
   if (!me) return $("dlg").close();
-  $("upload").hidden = me.role !== "developer";
-  const tabs = me.role === "qc" ? ["pending", "reviewed"] : ["All", "Pending QC", "Action Required", "In Progress", "Resolved", "Approved"];
-  tab = tabs[0];
-  $("tabs").innerHTML = tabs.map(t => `<button data-tab="${t}" class="${t === tab ? "go" : ""}">${t}</button>`).join("");
+  $("create").hidden = me.role !== "manager";
+  const tabs = ["all", "waiting", "review", "changes", "approved", "package", "completed"].filter(t => !["qc", "tester"].includes(me.role) || !["package", "completed"].includes(t));
+  tab = me.role === "qc" ? "review" : "all";
+  $("tabs").innerHTML = tabs.map(t => `<button data-tab="${t}" class="${t === tab ? "go" : ""}">${LABEL[t]}</button>`).join("");
   sync();
 }
+const LABEL = { all: "All", waiting: "Waiting for video", review: "In review", changes: "Changes needed", approved: "Correction done", package: "With manager", completed: "Completed" };
+const options = sel => `<option value="">Choose developer</option>` + devs.map(d => `<option ${d === sel ? "selected" : ""}>${esc(d)}</option>`).join("");
 async function sync() {
   if (!me) return;
   try {
-    const r = await api("sync"); items = r.queue.reverse();
+    const r = await api("sync"); items = r.items.reverse(); devs = r.devs;
+    if (document.activeElement !== $("cdev")) $("cdev").innerHTML = options($("cdev").value);
+    $("stats").innerHTML = (["qc", "tester"].includes(me.role) ? ["waiting", "review", "changes", "approved"] : ["review", "changes", "package", "completed"]).map(s => `<div class="card"><b>${items.filter(x => x.status === s).length}</b>${LABEL[s]}</div>`).join("");
     const gb = n => (n / 1024 ** 3).toFixed(2);
     $("useBar").style.width = Math.min(100, r.used / r.limit * 100) + "%";
     $("useText").textContent = `Drive folder: ${gb(r.used)} of ${gb(r.limit)} GB used`;
@@ -125,41 +134,50 @@ async function sync() {
   } catch (e) { toast(e.message, true); }
 }
 function render() {
-  if (document.activeElement?.classList.contains("reply")) return;
-  const list = items.filter(x => me.role === "qc" ? x.status === tab && x.stored !== false : tab === "All" || x.devStatus === tab);
+  if (document.activeElement?.matches(".note,.assign")) return;
+  const role = me.role, list = items.filter(x => tab === "all" || x.status === tab);
   $("list").innerHTML = list.map(x => {
-    const has = x.stored !== false && x.driveFileId, dev = me.role === "developer";
     const btn = (a, label, cls = "") => `<button class="${cls}" data-act="${a}" data-id="${esc(x.id)}">${label}</button>`;
-    return `<div class="card"><div class="row"><h3>${esc(x.name)}</h3><b>${esc(x.devStatus)}</b></div>
-      <small>${esc(x.fileName)}, ${Number(x.sizeMb).toFixed(1)} MB, ${esc(x.uploadedBy)}${has ? "" : ", video deleted"}</small>
-      ${x.correction ? `<pre>${stamps(x)}</pre>` : ""}${x.devReply ? `<small>Developer note: ${esc(x.devReply)}</small>` : ""}
-      ${dev && x.status === "reviewed" && x.devStatus !== "Approved" ? `<input class="reply" id="r-${esc(x.id)}" placeholder="Fix note" value="${esc(x.devReply)}">` : ""}
-      <div class="row">${has ? btn("open", me.role === "qc" ? "Review video" : "Play video", "go") : ""}
-      ${dev && x.status === "reviewed" && x.devStatus !== "Approved" ? btn("In Progress", "In progress") + btn("Resolved", "Resolved") : ""}
-      ${dev && x.status === "pending" ? btn("revoke", "Revoke", "bad") : has && me.role !== "qc" ? btn("deleteFile", "Delete video", "bad") : ""}</div></div>`;
-  }).join("") || `<div class="card">Nothing here yet.</div>`;
+    const step = { waiting: 1, review: 2, changes: 2, approved: 3, package: 4, completed: 5 }[x.status];
+    const dev = role === "developer", open = ["waiting", "review", "changes"].includes(x.status);
+    const link = (id, label) => `<a href="https://drive.google.com/file/d/${esc(id)}/view" target="_blank" rel="noopener">${label}</a>`;
+    return `<div class="card"><div class="row"><h3>${esc(x.name)}</h3><span class="pill ${x.status}">${LABEL[x.status]}</span></div>
+      <small>${esc(x.developer)}${x.videoId ? `, version ${x.version}, ${esc(x.fileName)}, ${Number(x.sizeMb).toFixed(1)} MB` : ", no video"}</small>
+      <div class="steps">${(["qc", "tester"].includes(role) ? ["Assigned", "Video review", "Correction done"] : ["Assigned", "Video review", "Correction done", "Manager check", "Completed"]).map((s, i) => `<span class="${i < step ? "on" : ""}">${s}</span>`).join("")}</div>
+      ${x.history ? `<details ${x.status === "changes" ? "open" : ""}><summary>History and corrections</summary><pre>${stamps(x)}</pre></details>` : ""}
+      ${x.pkgId ? `<div>${link(x.pkgId, "Download " + esc(x.pkgName))}</div>` : ""}
+      ${dev && x.status === "changes" ? `<input class="note" id="n-${esc(x.id)}" placeholder="What did you fix? (optional)">` : ""}
+      <div class="row">${x.videoId ? btn("open", role === "qc" && x.status === "review" ? "Review video" : "Play video", "go") : ""}
+      ${dev && open ? btn("video", x.videoId ? "Upload new version" : "Upload video", "go") : ""}
+      ${dev && ["approved", "package"].includes(x.status) ? btn("package", x.pkgId ? "Replace Unity package" : "Upload Unity package", "go") : ""}
+      ${x.videoId && (dev || role === "tester") ? btn("deleteVideo", "Delete video", "bad") : ""}
+      ${role === "manager" && x.status === "package" ? btn("done", "Done, delete video", "go") + btn("sendBack", "Send package back") : ""}
+      ${role === "manager" ? `<select class="assign" data-id="${esc(x.id)}" style="width:auto;margin:0">${options(String(x.developer).toLowerCase())}</select>` + btn("remove", "Remove content", "bad") : ""}</div></div>`;
+  }).join("") || `<div class="card">${role === "developer" ? "No content in this view. The manager assigns content." : "Nothing here yet."}</div>`;
 }
-const stamps = x => esc(x.correction).replace(/\[(\d+):(\d\d)\]/g, (s, m, sec) => `<span class="ts" data-act="open" data-id="${esc(x.id)}" data-t="${+m * 60 + +sec}">${s}</span>`);
+const stamps = x => esc(x.history).replace(/\[(\d+):(\d\d)\]/g, (s, m, sec) => `<span class="ts" data-act="open" data-id="${esc(x.id)}" data-t="${+m * 60 + +sec}">${s}</span>`);
 
 function openVideo(x, t = 0) {
-  if (x.stored === false) return toast("This video was deleted.", true);
+  if (!x.videoId) return toast("This video was deleted.", true);
   current = x;
   const v = $("video"), qc = me.role === "qc";
-  const sources = [`https://drive.usercontent.google.com/download?id=${x.driveFileId}&export=download&confirm=t`];
-  if (CONFIG.API_KEY) sources.unshift(`https://www.googleapis.com/drive/v3/files/${x.driveFileId}?alt=media&key=${CONFIG.API_KEY}`);
+  const sources = [`https://drive.usercontent.google.com/download?id=${x.videoId}&export=download&confirm=t`];
+  if (CONFIG.API_KEY) sources.unshift(`https://www.googleapis.com/drive/v3/files/${x.videoId}?alt=media&key=${CONFIG.API_KEY}`);
   const next = () => {
     const src = sources.shift();
     if (src) return v.src = src;
-    setPlayer(false); $("frame").src = `https://drive.google.com/file/d/${x.driveFileId}/preview`;
+    setPlayer(false); $("frame").src = `https://drive.google.com/file/d/${x.videoId}/preview`;
   };
   setPlayer(true); setTime(t);
   v.onerror = () => v.getAttribute("src") && next();
   v.onloadedmetadata = () => v.currentTime = t;
   next();
   $("title").textContent = x.name;
-  $("review").hidden = !qc; $("stamp").hidden = $("timeBox").hidden = !qc; $("readonly").hidden = qc;
-  $("notes").value = x.correction || ""; $("readonly").textContent = x.correction || "No corrections yet.";
-  $("unreview").hidden = x.status !== "reviewed";
+  const can = qc && x.status === "review";
+  $("review").hidden = !qc; $("stamp").hidden = $("timeBox").hidden = !can; $("readonly").hidden = false;
+  $("review").querySelectorAll("select,textarea,.go").forEach(e => e.hidden = !can);
+  $("notes").value = ""; $("readonly").textContent = x.history || "";
+  $("unreview").hidden = x.locked || !["changes", "approved"].includes(x.status);
   $("dlg").showModal();
 }
 $("dlg").onclose = () => { $("video").pause(); $("video").removeAttribute("src"); $("video").load(); $("frame").src = "about:blank"; };
@@ -181,9 +199,9 @@ $("review").onsubmit = e => {
   e.preventDefault();
   const v = $("verdict").value, text = $("notes").value.trim();
   if (!text && v !== "Approved") return toast("Type the correction first.", true);
-  act("review", { id: current.id, verdict: v, correction: text || "Approved." }, "Sent to developer");
+  act("review", { id: current.id, version: current.version, approved: v === "Approved", text: v === "Approved" ? text : `[${v}] ${text}` }, "Review sent");
 };
-$("unreview").onclick = () => act("revokeReview", { id: current.id }, "Review revoked");
+$("unreview").onclick = () => { if (confirm("Reopen this review?")) act("reopen", { id: current.id }, "Review reopened"); };
 
 document.addEventListener("click", e => {
   const el = e.target.closest("button,.ts"); if (!el) return;
@@ -197,21 +215,37 @@ document.addEventListener("click", e => {
   if (!a) return;
   const x = items.find(i => String(i.id) === id);
   if (a === "open") openVideo(x, Number(el.dataset.t || 0));
-  else if (a === "revoke" || a === "deleteFile") { if (confirm(`Delete “${x.name}” from Drive?`)) act(a, { id }, "Video deleted"); }
-  else act("devStatus", { id, status: a, reply: $("r-" + id)?.value || "" }, "Marked " + a);
+  else if (a === "video" || a === "package") {
+    if (busy) return toast("Another upload is running.", true);
+    pick = { id, kind: a, note: $("n-" + id)?.value || "" };
+    $("file").value = ""; $("file").accept = a === "video" ? "video/*" : ".unitypackage"; $("file").click();
+  } else if (a === "done") {
+    if (confirm(`Finish “${x.name}”? The video will be deleted and this content will be locked.`)) act(a, { id, pkgId: x.pkgId }, "Completed. Video deleted.");
+  } else if (a === "sendBack") {
+    const text = prompt("What is wrong with the package?");
+    if (text?.trim()) act(a, { id, pkgId: x.pkgId, text: text.trim() }, "Sent back to developer");
+  } else if (confirm(a === "remove" ? `Remove “${x.name}” with its video and package?` : `Delete the video of “${x.name}”?`)) act(a, { id }, "Done");
 });
+document.addEventListener("change", e => {
+  if (e.target.matches(".assign") && e.target.value) { e.target.blur(); act("assign", { id: e.target.dataset.id, developer: e.target.value }, "Assigned"); }
+});
+$("create").onsubmit = async e => {
+  e.preventDefault();
+  try { await api("create", { name: $("cname").value, developer: $("cdev").value }); $("create").reset(); toast("Content assigned"); await sync(); }
+  catch (err) { toast(err.message, true); }
+};
 $("login").onsubmit = async e => {
   e.preventDefault();
   try { me = await api("login", { email: $("email").value, password: $("pass").value }); sessionStorage.setItem("qc2", JSON.stringify(me)); $("pass").value = ""; show(); }
   catch (err) { toast(err.message, true); }
 };
-$("upload").onsubmit = async e => {
-  e.preventDefault();
+$("file").onchange = async () => {
   const f = $("file").files[0];
+  if (!f) return;
   if (f.size > 500 * 1024 * 1024) return toast("File is over 500 MB.", true);
-  busy = true; $("upBtn").disabled = true; $("upText").textContent = "Starting…";
+  busy = true; $("progress").hidden = false; $("upBar").style.width = 0; $("upText").textContent = "Starting…";
   try {
-    const { uploadId, url } = await api("initUpload", { name: $("cname").value.trim(), fileName: f.name, mime: f.type, size: f.size, origin: location.origin });
+    const { uploadId, url } = await api("initUpload", { ...pick, fileName: f.name, mime: f.type, size: f.size, origin: location.origin });
     const progress = (n, how) => { const p = Math.round(n / f.size * 100); $("upBar").style.width = p + "%"; $("upText").textContent = `${how} ${p}%. Keep this page open.`; };
     // Fast path: browser sends the file straight to Drive
     await new Promise(done => {
@@ -228,10 +262,10 @@ $("upload").onsubmit = async e => {
       await api("chunk", { uploadId, start, data }, 3);
       progress(Math.min(f.size, start + CONFIG.CHUNK), "Slow backup upload");
     }
-    $("upload").reset(); $("upText").textContent = "Uploaded. Waiting for QC review."; toast("Uploaded to Drive");
+    $("upText").textContent = "Upload complete."; toast("Uploaded to Drive");
     await sync();
   } catch (err) { $("upText").textContent = err.message; toast(err.message, true); }
-  finally { busy = false; $("upBtn").disabled = false; }
+  finally { busy = false; }
 };
 $("logout").onclick = logout; $("refresh").onclick = sync;
 onbeforeunload = e => { if (busy) e.preventDefault(); };
