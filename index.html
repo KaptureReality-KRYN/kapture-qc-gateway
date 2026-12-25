@@ -303,6 +303,11 @@ $("create").onsubmit = async e => {
   } catch (err) { toast(err.message, true); }
   finally { $("cbtn").disabled = false; $("cbtn").textContent = "Assign content"; }
 };
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  try { me = await api("login", { email: $("email").value, password: $("pass").value }); sessionStorage.setItem("qc2", JSON.stringify(me)); $("pass").value = ""; show(); }
+  catch (err) { toast(err.message, true); }
+};
 $("pdfPick").onchange = async () => {
   const f = $("pdfPick").files[0];
   if (!f) return;
