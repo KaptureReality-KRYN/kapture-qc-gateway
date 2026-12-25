@@ -2,14 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>VR QC Portal</title>
+<title>Kapture Reality — VR QC Portal</title>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#eef3f4;--card:#fff;--ink:#1f3037;--mute:#64767d;--line:#d6e0e2;--main:#2f7d7a;--bad:#b4473d;--warn:#fff3d6}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;font:15px/1.5 Figtree,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
 header{display:flex;gap:10px;align-items:center;padding:12px 20px;background:var(--card);border-bottom:1px solid var(--line)}
-header b{margin-right:auto;font-size:18px}
+header b{margin-right:auto;font-size:18px}.logo{background:#0b0f14;color:#fff;border-radius:10px;padding:7px 14px;height:46px;display:flex;align-items:center}.logo img{height:100%;max-width:220px;object-fit:contain}
+.time input{width:80px;margin:0}
 main{max-width:1000px;margin:20px auto;padding:0 14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
 input,select,textarea{width:100%;padding:10px;margin:4px 0 10px;border:1px solid var(--line);border-radius:8px;font:inherit}
@@ -31,7 +32,7 @@ video,iframe{width:100%;aspect-ratio:16/9;border:0;background:#000;border-radius
 </style>
 </head>
 <body>
-<header><b>VR QC Portal</b><small id="who"></small><button id="refresh" hidden>Refresh</button><button id="logout" hidden>Log out</button></header>
+<header><span class="logo"><img src="./Website%20logo.png" alt="Kapture Reality" onerror="this.parentNode.textContent='Kapture Reality'"></span><b>VR QC Portal</b><small id="who"></small><button id="refresh" hidden>Refresh</button><button id="logout" hidden>Log out</button></header>
 <main>
   <form class="card" id="login" style="max-width:380px;margin:40px auto">
     <h2>Sign in</h2>
@@ -53,8 +54,8 @@ video,iframe{width:100%;aspect-ratio:16/9;border:0;background:#000;border-radius
 <dialog id="dlg">
   <div class="row"><h3 id="title"></h3><button id="close">Close</button></div>
   <video id="video" controls playsinline preload="auto"></video><iframe id="frame" allow="autoplay" hidden></iframe>
-  <div class="row"><button data-skip="-5">Back 5s</button><button data-skip="5">Forward 5s</button><button class="go" id="stamp">Insert timestamp</button></div>
-  <div id="manual" hidden><small>Live timestamp needs the API key. Type the time (mm:ss):</small><input id="mtime" placeholder="00:00"></div>
+  <div class="row"><button data-skip="-5">Back 5s</button><button data-skip="5">Forward 5s</button><span class="time" id="timeBox"><input id="min" type="number" min="0" value="0" aria-label="Minutes"> min <input id="sec" type="number" min="0" max="59" value="0" aria-label="Seconds"> sec</span><button class="go" id="stamp">Insert timestamp</button></div>
+  <small id="manual" hidden>This player can’t report its time. Set minutes and seconds by hand.</small>
   <form id="review">
     <select id="verdict"><option>Minor</option><option>Major</option><option>Approved</option></select>
     <textarea id="notes" rows="6" placeholder="Questions and corrections"></textarea>
@@ -143,22 +144,36 @@ const stamps = x => esc(x.correction).replace(/\[(\d+):(\d\d)\]/g, (s, m, sec) =
 function openVideo(x, t = 0) {
   if (x.stored === false) return toast("This video was deleted.", true);
   current = x;
-  const live = !!CONFIG.API_KEY, v = $("video"), qc = me.role === "qc";
-  v.hidden = !live; $("frame").hidden = live; $("manual").hidden = live || !qc;
-  if (live) { v.src = `https://www.googleapis.com/drive/v3/files/${x.driveFileId}?alt=media&key=${CONFIG.API_KEY}`; v.onloadedmetadata = () => v.currentTime = t; }
-  else $("frame").src = `https://drive.google.com/file/d/${x.driveFileId}/preview`;
+  const v = $("video"), qc = me.role === "qc";
+  const sources = [`https://drive.usercontent.google.com/download?id=${x.driveFileId}&export=download&confirm=t`];
+  if (CONFIG.API_KEY) sources.unshift(`https://www.googleapis.com/drive/v3/files/${x.driveFileId}?alt=media&key=${CONFIG.API_KEY}`);
+  const next = () => {
+    const src = sources.shift();
+    if (src) return v.src = src;
+    setPlayer(false); $("frame").src = `https://drive.google.com/file/d/${x.driveFileId}/preview`;
+  };
+  setPlayer(true); setTime(t);
+  v.onerror = () => v.getAttribute("src") && next();
+  v.onloadedmetadata = () => v.currentTime = t;
+  next();
   $("title").textContent = x.name;
-  $("review").hidden = !qc; $("stamp").hidden = !qc; $("readonly").hidden = qc;
-  document.querySelectorAll("[data-skip]").forEach(b => b.hidden = !live);
+  $("review").hidden = !qc; $("stamp").hidden = $("timeBox").hidden = !qc; $("readonly").hidden = qc;
   $("notes").value = x.correction || ""; $("readonly").textContent = x.correction || "No corrections yet.";
   $("unreview").hidden = x.status !== "reviewed";
   $("dlg").showModal();
 }
 $("dlg").onclose = () => { $("video").pause(); $("video").removeAttribute("src"); $("video").load(); $("frame").src = "about:blank"; };
-$("video").onerror = () => $("video").getAttribute("src") && toast("Video can’t play. Check the API key, or use MP4 (H.264).", true);
+function setPlayer(live) {
+  $("video").hidden = !live; $("frame").hidden = live; $("manual").hidden = live || me.role !== "qc";
+}
+const getTime = () => Math.max(0, Number($("min").value) * 60 + Number($("sec").value));
+function setTime(t) { $("min").value = Math.floor(t / 60); $("sec").value = Math.floor(t % 60); }
+$("video").ontimeupdate = () => { if (!document.activeElement?.closest(".time")) setTime($("video").currentTime); };
+$("min").onfocus = $("sec").onfocus = () => $("video").pause();
+$("min").oninput = $("sec").oninput = () => { if (!$("video").hidden) $("video").currentTime = getTime(); };
 $("close").onclick = () => $("dlg").close();
 $("stamp").onclick = () => {
-  const n = $("notes"), t = CONFIG.API_KEY ? mmss($("video").currentTime) : $("mtime").value || "00:00";
+  const n = $("notes"), t = mmss(getTime());
   $("video").pause();
   n.value += (n.value && !n.value.endsWith("\n") ? "\n" : "") + `[${t}] `; n.focus();
 };
@@ -175,7 +190,10 @@ document.addEventListener("click", e => {
   beep(520);
   const { tab: t, act: a, id, skip } = el.dataset;
   if (t) { tab = t; [...$("tabs").children].forEach(b => b.className = b === el ? "go" : ""); render(); }
-  if (skip) $("video").currentTime += Number(skip);
+  if (skip) {
+    if ($("video").hidden) setTime(Math.max(0, getTime() + Number(skip)));
+    else { $("video").currentTime += Number(skip); setTime($("video").currentTime); }
+  }
   if (!a) return;
   const x = items.find(i => String(i.id) === id);
   if (a === "open") openVideo(x, Number(el.dataset.t || 0));
@@ -193,12 +211,22 @@ $("upload").onsubmit = async e => {
   if (f.size > 500 * 1024 * 1024) return toast("File is over 500 MB.", true);
   busy = true; $("upBtn").disabled = true; $("upText").textContent = "Starting…";
   try {
-    const { uploadId } = await api("initUpload", { name: $("cname").value.trim(), fileName: f.name, mime: f.type, size: f.size });
-    for (let start = 0; start < f.size; start += CONFIG.CHUNK) {
+    const { uploadId, url } = await api("initUpload", { name: $("cname").value.trim(), fileName: f.name, mime: f.type, size: f.size, origin: location.origin });
+    const progress = (n, how) => { const p = Math.round(n / f.size * 100); $("upBar").style.width = p + "%"; $("upText").textContent = `${how} ${p}%. Keep this page open.`; };
+    // Fast path: browser sends the file straight to Drive
+    await new Promise(done => {
+      const x = new XMLHttpRequest();
+      x.open("PUT", url);
+      x.upload.onprogress = ev => progress(ev.loaded, "Fast upload");
+      x.onloadend = done;
+      x.send(f);
+    });
+    let state = await api("finalize", { uploadId }, 3);
+    // Slow path, only if Drive did not receive the whole file
+    for (let start = state.offset; !state.done && start < f.size; start += CONFIG.CHUNK) {
       const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1]); r.onerror = no; r.readAsDataURL(f.slice(start, start + CONFIG.CHUNK)); });
       await api("chunk", { uploadId, start, data }, 3);
-      const p = Math.round(Math.min(f.size, start + CONFIG.CHUNK) / f.size * 100);
-      $("upBar").style.width = p + "%"; $("upText").textContent = `Uploading ${p}%. Keep this page open.`;
+      progress(Math.min(f.size, start + CONFIG.CHUNK), "Slow backup upload");
     }
     $("upload").reset(); $("upText").textContent = "Uploaded. Waiting for QC review."; toast("Uploaded to Drive");
     await sync();
