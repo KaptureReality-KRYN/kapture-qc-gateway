@@ -38,6 +38,7 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
 .load{aspect-ratio:16/9;background:#11152b;border-radius:10px;display:grid;place-content:center;justify-items:center;gap:10px;color:#fff}
 .ring{--p:0;width:110px;height:110px;border-radius:50%;background:conic-gradient(#8f9bff calc(var(--p)*1%),#333a66 0);display:grid;place-content:center;position:relative}
 .ring::before{content:"";position:absolute;inset:10px;border-radius:50%;background:#11152b}.ring b{position:relative;font-size:22px}
+.item{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:10px 0}.turn{font-size:17px;font-weight:700}
 </style>
 </head>
 <body>
@@ -51,10 +52,13 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
   <div id="app" hidden>
     <div class="card"><div class="bar"><i id="useBar"></i></div><small id="useText"></small></div>
     <div class="card alert" id="alert" hidden></div>
+    <details class="card" id="storageBox"><summary>Manage storage</summary><div id="storage"></div></details>
+    <div class="card turn" id="turn"></div>
     <div class="stats" id="stats"></div>
     <form class="card" id="create" hidden><h3>New content</h3><input id="cname" placeholder="Content name" required><select id="cdev" required></select><button class="go">Assign content</button></form>
     <div class="card" id="progress" hidden><small id="upText"></small><div class="bar"><i id="upBar"></i></div></div>
     <input id="file" type="file" hidden>
+    <input id="q" type="search" placeholder="Search content or developer">
     <div class="row" id="tabs" style="margin-bottom:14px"></div>
     <div id="list"></div>
   </div>
@@ -81,7 +85,7 @@ const CONFIG = {
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const mmss = t => [Math.floor(t / 60), Math.floor(t % 60)].map(n => String(n).padStart(2, "0")).join(":");
-let devs = [], pick = null, me = JSON.parse(sessionStorage.getItem("qc2") || "null"), items = [], tab = "", current = null, busy = false, audio;
+let orphans = [], devs = [], pick = null, me = JSON.parse(sessionStorage.getItem("qc2") || "null"), items = [], tab = "", current = null, busy = false, audio;
 
 function beep(...notes) {
   audio ||= new AudioContext();
@@ -109,7 +113,10 @@ async function act(action, data, msg) {
   try { await api(action, data); toast(msg); $("dlg").close(); await sync(); }
   catch (e) { toast(e.message, true); }
 }
-function logout() { me = null; sessionStorage.removeItem("qc2"); show(); }
+function logout() {
+  items = []; orphans = []; loaded.forEach(u => URL.revokeObjectURL(u)); loaded.clear();
+  ["list", "stats", "storage", "turn"].forEach(i => $(i).innerHTML = ""); $("q").value = ""; $("storageBox").open = false;
+  me = null; sessionStorage.removeItem("qc2"); show(); }
 function show() {
   $("login").hidden = !!me; $("app").hidden = $("logout").hidden = $("refresh").hidden = !me;
   $("who").textContent = me ? `${me.label} (${me.user})` : "";
@@ -132,13 +139,18 @@ async function sync() {
     $("useBar").style.width = Math.min(100, r.used / r.limit * 100) + "%";
     $("useText").textContent = `Drive folder: ${gb(r.used)} of ${gb(r.limit)} GB used`;
     $("alert").hidden = r.used < r.warn;
-    $("alert").textContent = "Storage is almost full. Developers: delete old videos. Uploads stop at the limit. If a developer can’t be reached, the tester can delete.";
+    $("alert").textContent = "Storage is almost full. Delete a video you no longer need under Manage storage below. Uploads stop at the limit. If a developer can’t be reached, the tester can delete.";
+    orphans = r.orphans || []; renderStorage(r.used >= r.warn);
     render();
   } catch (e) { toast(e.message, true); }
 }
 function render() {
   if (document.activeElement?.matches(".note,.assign")) return;
-  const role = me.role, list = items.filter(x => tab === "all" || x.status === tab);
+  const role = me.role, find = $("q").value.trim().toLowerCase(),
+  list = items.filter(x => (tab === "all" || x.status === tab) && `${x.name} ${x.developer}`.toLowerCase().includes(find));
+  const todo = { developer: ["waiting", "changes", "approved"], qc: ["review"], manager: ["package"] }[role];
+  $("turn").hidden = !todo;
+  if (todo) { const n = items.filter(x => todo.includes(x.status)).length; $("turn").textContent = n ? `${n} content waiting for you` : "Nothing is waiting for you"; }
   $("list").innerHTML = list.map(x => {
     const btn = (a, label, cls = "") => `<button class="${cls}" data-act="${a}" data-id="${esc(x.id)}">${label}</button>`;
     const step = { waiting: 1, review: 2, changes: 2, approved: 3, package: 4, completed: 5 }[x.status];
@@ -157,6 +169,14 @@ function render() {
       ${role === "manager" && x.status === "package" ? btn("done", "Done, delete video", "go") + btn("sendBack", "Send package back") : ""}
       ${role === "manager" ? `<select class="assign" data-id="${esc(x.id)}" style="width:auto;margin:0">${options(String(x.developer).toLowerCase())}</select>` + btn("remove", "Remove content", "bad") : ""}</div></div>`;
   }).join("") || `<div class="card">${role === "developer" ? "No content in this view. The manager assigns content." : "Nothing here yet."}</div>`;
+}
+function renderStorage(full) {
+  $("storageBox").hidden = me.role === "qc";
+  if (full) $("storageBox").open = true;
+  const row = (act, id, title, mb) => `<div class="item"><div><b>${esc(title)}</b><br><small>${mb.toFixed(1)} MB</small></div><button class="bad" data-act="${act}" data-id="${esc(id)}" data-name="${esc(title)}">Delete</button></div>`;
+  $("storage").innerHTML = items.filter(x => x.videoId).map(x => row("deleteVideo", x.id, `${x.name} (${x.developer}, ${LABEL[x.status]})`, Number(x.sizeMb))).join("")
+    + orphans.map(f => row("deleteOrphan", f.id, `Old file: ${f.name}`, f.size / 1048576)).join("")
+    || `<p>No videos you can delete.</p>`;
 }
 const stamps = x => esc(x.history).replace(/\[(\d+):(\d\d)\]/g, (s, m, sec) => `<span class="ts" data-act="open" data-id="${esc(x.id)}" data-t="${+m * 60 + +sec}">${s}</span>`);
 
@@ -247,6 +267,7 @@ document.addEventListener("click", e => {
   }
   if (!a) return;
   const x = items.find(i => String(i.id) === id);
+  if (a === "deleteOrphan") { if (confirm(`Delete “${el.dataset.name}” from Drive?`)) act(a, { id }, "File deleted"); return; }
   if (a === "open") openVideo(x, Number(el.dataset.t || 0));
   else if (a === "video" || a === "package") {
     if (busy) return toast("Another upload is running.", true);
@@ -300,7 +321,7 @@ $("file").onchange = async () => {
   } catch (err) { $("upText").textContent = err.message; toast(err.message, true); }
   finally { busy = false; }
 };
-$("logout").onclick = logout; $("refresh").onclick = sync;
+$("q").oninput = render; $("logout").onclick = logout; $("refresh").onclick = sync;
 onbeforeunload = e => { if (busy) e.preventDefault(); };
 setInterval(() => { if (!busy && !$("dlg").open) sync(); }, 30000);
 show();
