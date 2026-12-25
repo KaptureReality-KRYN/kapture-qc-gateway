@@ -55,7 +55,7 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
     <details class="card" id="storageBox"><summary>Manage storage</summary><div id="storage"></div></details>
     <div class="card turn" id="turn"></div>
     <div class="stats" id="stats"></div>
-    <form class="card" id="create" hidden><h3>New content</h3><input id="cname" placeholder="Content name" required><select id="cdev" required></select><button class="go">Assign content</button></form>
+    <form class="card" id="create" hidden><h3>New content</h3><input id="cname" placeholder="Content name" required><select id="cdev" required></select><label>Storyboard PDF (up to 20 MB)<input id="cpdf" type="file" accept=".pdf" required></label><button class="go" id="cbtn">Assign content</button></form>
     <div class="card" id="progress" hidden><small id="upText"></small><div class="bar"><i id="upBar"></i></div></div>
     <input id="file" type="file" hidden>
     <input id="q" type="search" placeholder="Search content or developer">
@@ -75,6 +75,8 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
   </form>
   <pre id="readonly"></pre>
 </dialog>
+<dialog id="pdfDlg"><div class="row"><h3 id="pdfTitle"></h3><a id="pdfLink" target="_blank">Open in new tab</a><button id="pdfClose">Close</button></div><iframe id="pdfFrame" style="height:75vh;aspect-ratio:auto;background:#fff"></iframe></dialog>
+<input id="pdfPick" type="file" accept=".pdf" hidden>
 <div id="toast" hidden></div>
 <script>
 const CONFIG = {
@@ -120,7 +122,7 @@ function logout() {
 function show() {
   $("login").hidden = !!me; $("app").hidden = $("logout").hidden = $("refresh").hidden = !me;
   $("who").textContent = me ? `${me.label} (${me.user})` : "";
-  if (!me) return $("dlg").close();
+  if (!me) { $("pdfDlg").close(); $("pdfFrame").src = "about:blank"; return $("dlg").close(); }
   $("create").hidden = me.role !== "manager";
   const tabs = ["all", "waiting", "review", "changes", "approved", "package", "completed"].filter(t => !["qc", "tester"].includes(me.role) || !["package", "completed"].includes(t));
   tab = me.role === "qc" ? "review" : "all";
@@ -162,7 +164,9 @@ function render() {
       ${x.history ? `<details ${x.status === "changes" ? "open" : ""}><summary>History and corrections</summary><pre>${stamps(x)}</pre></details>` : ""}
       ${x.pkgId ? `<div>${link(x.pkgId, "Download " + esc(x.pkgName))}</div>` : ""}
       ${dev && x.status === "changes" ? `<input class="note" id="n-${esc(x.id)}" placeholder="What did you fix? (optional)">` : ""}
-      <div class="row">${x.videoId ? btn("open", role === "qc" && x.status === "review" ? "Review video" : "Play video", "go") : ""}
+      <div class="row">${x.pdfId && ["manager", "developer"].includes(role) ? btn("pdf", "View storyboard") : ""}
+      ${role === "manager" && x.status !== "completed" ? btn("setPdf", x.pdfId ? "Replace storyboard" : "Add storyboard") : ""}
+      ${x.videoId ? btn("open", role === "qc" && x.status === "review" ? "Review video" : "Play video", "go") : ""}
       ${dev && open ? btn("video", x.videoId ? "Upload new version" : "Upload video", "go") : ""}
       ${dev && ["approved", "package"].includes(x.status) ? btn("package", x.pkgId ? "Replace Unity package" : "Upload Unity package", "go") : ""}
       ${x.videoId && (dev || role === "tester") ? btn("deleteVideo", "Delete video", "bad") : ""}
@@ -268,6 +272,8 @@ document.addEventListener("click", e => {
   if (!a) return;
   const x = items.find(i => String(i.id) === id);
   if (a === "deleteOrphan") { if (confirm(`Delete “${el.dataset.name}” from Drive?`)) act(a, { id }, "File deleted"); return; }
+  if (a === "pdf") return showPdf(x);
+  if (a === "setPdf") { pick = { id }; $("pdfPick").value = ""; return $("pdfPick").click(); }
   if (a === "open") openVideo(x, Number(el.dataset.t || 0));
   else if (a === "video" || a === "package") {
     if (busy) return toast("Another upload is running.", true);
@@ -283,16 +289,38 @@ document.addEventListener("click", e => {
 document.addEventListener("change", e => {
   if (e.target.matches(".assign") && e.target.value) { e.target.blur(); act("assign", { id: e.target.dataset.id, developer: e.target.value }, "Assigned"); }
 });
+const readB64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1]); r.onerror = no; r.readAsDataURL(blob); });
+async function pdfData(f) {
+  if (!/\.pdf$/i.test(f.name) || f.size > 20 * 1048576) throw new Error("Choose a PDF of 20 MB or smaller.");
+  return { name: f.name, data: await readB64(f) };
+}
 $("create").onsubmit = async e => {
   e.preventDefault();
-  try { await api("create", { name: $("cname").value, developer: $("cdev").value }); $("create").reset(); toast("Content assigned"); await sync(); }
-  catch (err) { toast(err.message, true); }
+  $("cbtn").disabled = true; $("cbtn").textContent = "Uploading storyboard…";
+  try {
+    await api("create", { name: $("cname").value, developer: $("cdev").value, pdf: await pdfData($("cpdf").files[0]) });
+    $("create").reset(); toast("Content assigned"); await sync();
+  } catch (err) { toast(err.message, true); }
+  finally { $("cbtn").disabled = false; $("cbtn").textContent = "Assign content"; }
 };
-$("login").onsubmit = async e => {
-  e.preventDefault();
-  try { me = await api("login", { email: $("email").value, password: $("pass").value }); sessionStorage.setItem("qc2", JSON.stringify(me)); $("pass").value = ""; show(); }
-  catch (err) { toast(err.message, true); }
+$("pdfPick").onchange = async () => {
+  const f = $("pdfPick").files[0];
+  if (!f) return;
+  toast("Uploading storyboard…");
+  try { await act("setPdf", { id: pick.id, pdf: await pdfData(f) }, "Storyboard saved"); }
+  catch (e) { toast(e.message, true); }
 };
+async function showPdf(x) {
+  toast("Opening storyboard…");
+  try {
+    const { data } = await api("getPdf", { id: x.id }, 3);
+    URL.revokeObjectURL($("pdfLink").href);
+    const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], { type: "application/pdf" }));
+    $("pdfTitle").textContent = x.name; $("pdfLink").href = $("pdfFrame").src = url;
+    $("pdfDlg").showModal();
+  } catch (e) { toast(e.message, true); }
+}
+$("pdfClose").onclick = () => $("pdfDlg").close();
 $("file").onchange = async () => {
   const f = $("file").files[0];
   if (!f) return;
