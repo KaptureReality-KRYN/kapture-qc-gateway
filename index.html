@@ -35,6 +35,9 @@ header{background:linear-gradient(110deg,#171d3a,#2c3570);color:#fff;border:0;po
 .steps{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:12px 0}.steps span{border-top:5px solid var(--line);font-size:12px;color:var(--mute);padding-top:4px}.steps .on{border-color:var(--main);color:var(--ink);font-weight:700}
 .pill{padding:3px 12px;border-radius:20px;font-size:13px;font-weight:700;background:#e8eaf6}.pill.changes{background:#fde6e2;color:#8d2f26}.pill.package{background:#ece3fb;color:#58309b}.pill.approved,.pill.completed{background:#dff3e6;color:#1d6b3c}.pill.review{background:var(--warn);color:#7a5200}
 summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
+.load{aspect-ratio:16/9;background:#11152b;border-radius:10px;display:grid;place-content:center;justify-items:center;gap:10px;color:#fff}
+.ring{--p:0;width:110px;height:110px;border-radius:50%;background:conic-gradient(#8f9bff calc(var(--p)*1%),#333a66 0);display:grid;place-content:center;position:relative}
+.ring::before{content:"";position:absolute;inset:10px;border-radius:50%;background:#11152b}.ring b{position:relative;font-size:22px}
 </style>
 </head>
 <body>
@@ -58,9 +61,9 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
 </main>
 <dialog id="dlg">
   <div class="row"><h3 id="title"></h3><button id="close">Close</button></div>
-  <video id="video" controls playsinline preload="auto"></video><iframe id="frame" allow="autoplay" hidden></iframe>
+  <div class="load" id="load"><div class="ring" id="ring"><b id="pct">0%</b></div><span id="loadText"></span></div><video id="video" controls controlslist="nodownload" oncontextmenu="return false" playsinline hidden></video>
   <div class="row"><button data-skip="-5">Back 5s</button><button data-skip="5">Forward 5s</button><span class="time" id="timeBox"><input id="min" type="number" min="0" value="0" aria-label="Minutes"> min <input id="sec" type="number" min="0" max="59" value="0" aria-label="Seconds"> sec</span><button class="go" id="stamp">Insert timestamp</button></div>
-  <small id="manual" hidden>This player can’t report its time. Set minutes and seconds by hand.</small>
+  
   <form id="review">
     <select id="verdict"><option>Minor changes</option><option>Major changes</option><option>Approved</option></select>
     <textarea id="notes" rows="6" placeholder="Questions and corrections"></textarea>
@@ -129,7 +132,7 @@ async function sync() {
     $("useBar").style.width = Math.min(100, r.used / r.limit * 100) + "%";
     $("useText").textContent = `Drive folder: ${gb(r.used)} of ${gb(r.limit)} GB used`;
     $("alert").hidden = r.used < r.warn;
-    $("alert").textContent = "Storage is almost full. Developers: delete old videos. Uploads stop at 3 GB. If a developer can’t be reached, the tester can delete.";
+    $("alert").textContent = "Storage is almost full. Developers: delete old videos. Uploads stop at the limit. If a developer can’t be reached, the tester can delete.";
     render();
   } catch (e) { toast(e.message, true); }
 }
@@ -161,17 +164,7 @@ function openVideo(x, t = 0) {
   if (!x.videoId) return toast("This video was deleted.", true);
   current = x;
   const v = $("video"), qc = me.role === "qc";
-  const sources = [`https://drive.usercontent.google.com/download?id=${x.videoId}&export=download&confirm=t`];
-  if (CONFIG.API_KEY) sources.unshift(`https://www.googleapis.com/drive/v3/files/${x.videoId}?alt=media&key=${CONFIG.API_KEY}`);
-  const next = () => {
-    const src = sources.shift();
-    if (src) return v.src = src;
-    setPlayer(false); $("frame").src = `https://drive.google.com/file/d/${x.videoId}/preview`;
-  };
-  setPlayer(true); setTime(t);
-  v.onerror = () => v.getAttribute("src") && next();
-  v.onloadedmetadata = () => v.currentTime = t;
-  next();
+  setTime(t);
   $("title").textContent = x.name;
   const can = qc && x.status === "review";
   $("review").hidden = !qc; $("stamp").hidden = $("timeBox").hidden = !can; $("readonly").hidden = false;
@@ -179,11 +172,51 @@ function openVideo(x, t = 0) {
   $("notes").value = ""; $("readonly").textContent = x.history || "";
   $("unreview").hidden = x.locked || !["changes", "approved"].includes(x.status);
   $("dlg").showModal();
+  loadVideo(x, t);
 }
-$("dlg").onclose = () => { $("video").pause(); $("video").removeAttribute("src"); $("video").load(); $("frame").src = "about:blank"; };
-function setPlayer(live) {
-  $("video").hidden = !live; $("frame").hidden = live; $("manual").hidden = live || me.role !== "qc";
+const loaded = new Map(); // ஒரு தடவை load ஆன video மறுபடி உடனே ஓடும்
+let loadId = 0;
+function showProgress(n) { const p = Math.floor(n * 100); $("ring").style.setProperty("--p", p); $("pct").textContent = p + "%"; }
+const fromDriveApi = (x, mine) => new Promise((ok, no) => {
+  const r = new XMLHttpRequest();
+  r.open("GET", `https://www.googleapis.com/drive/v3/files/${x.videoId}?alt=media&key=${CONFIG.API_KEY}`);
+  r.responseType = "blob";
+  r.onprogress = e => mine === loadId ? showProgress(e.loaded / (x.sizeMb * 1048576)) : r.abort();
+  r.onload = () => r.status === 200 ? ok(r.response) : no(new Error("API key failed"));
+  r.onerror = r.onabort = () => no(new Error("Stopped"));
+  r.send();
+});
+async function fromScript(x, mine) {
+  const size = Math.round(x.sizeMb * 1048576), STEP = 5 * 1048576, parts = [];
+  let next = 0, got = 0;
+  const worker = async () => {
+    while (next < size && mine === loadId) {
+      const start = next; next += STEP;
+      const { data } = await api("video", { id: x.id, start }, 3);
+      parts[start / STEP] = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+      got += parts[start / STEP].length; if (mine === loadId) showProgress(got / size);
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  return new Blob(parts, { type: /\.webm$/i.test(x.fileName) ? "video/webm" : "video/mp4" });
 }
+async function loadVideo(x, t) {
+  const mine = ++loadId, v = $("video");
+  v.hidden = true; $("load").hidden = false; showProgress(0); $("loadText").textContent = "Loading video…";
+  try {
+    let url = loaded.get(x.videoId);
+    if (!url) {
+      let blob = CONFIG.API_KEY ? await fromDriveApi(x, mine).catch(() => null) : null;
+      if (!blob && mine === loadId) blob = await fromScript(x, mine);
+      if (mine !== loadId) return;
+      loaded.set(x.videoId, url = URL.createObjectURL(blob));
+    }
+    v.onloadedmetadata = () => { v.currentTime = t; v.play().catch(() => {}); };
+    v.onerror = () => v.getAttribute("src") && toast("This video format can’t play. Export it as MP4 (H.264).", true);
+    v.src = url; v.hidden = false; $("load").hidden = true;
+  } catch (e) { if (mine === loadId) $("loadText").textContent = e.message + " Close and try again."; }
+}
+$("dlg").onclose = () => { $("video").pause(); $("video").removeAttribute("src"); $("video").load(); loadId++; };
 const getTime = () => Math.max(0, Number($("min").value) * 60 + Number($("sec").value));
 function setTime(t) { $("min").value = Math.floor(t / 60); $("sec").value = Math.floor(t % 60); }
 $("video").ontimeupdate = () => { if (!document.activeElement?.closest(".time")) setTime($("video").currentTime); };
