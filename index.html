@@ -65,8 +65,8 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
 </main>
 <dialog id="dlg">
   <div class="row"><h3 id="title"></h3><button id="close">Close</button></div>
-  <div class="load" id="load"><div class="ring" id="ring"><b id="pct">0%</b></div><span id="loadText"></span></div><video id="video" controls controlslist="nodownload" oncontextmenu="return false" playsinline hidden></video>
-  <div class="row"><button data-skip="-5">Back 5s</button><button data-skip="5">Forward 5s</button><span class="time" id="timeBox"><input id="min" type="number" min="0" value="0" aria-label="Minutes"> min <input id="sec" type="number" min="0" max="59" value="0" aria-label="Seconds"> sec</span><button class="go" id="stamp">Insert timestamp</button></div>
+  <div class="load" id="load"><div class="ring" id="ring"><b id="pct">0%</b></div><span id="loadText"></span></div><video id="video" controls controlslist="nodownload" oncontextmenu="return false" playsinline hidden></video><iframe id="drive" allow="autoplay; fullscreen" allowfullscreen hidden></iframe>
+  <div class="row"><button data-skip="-5">Back 5s</button><button data-skip="5">Forward 5s</button><button type="button" id="useDrive">Play in Drive player</button><span class="time" id="timeBox"><input id="min" type="number" min="0" value="0" aria-label="Minutes"> min <input id="sec" type="number" min="0" max="59" value="0" aria-label="Seconds"> sec</span><button class="go" id="stamp">Insert timestamp</button></div>
   
   <form id="review">
     <select id="verdict"><option>Minor changes</option><option>Major changes</option><option>Approved</option></select>
@@ -226,7 +226,7 @@ async function fromScript(x, mine) {
 }
 async function loadVideo(x, t) {
   const mine = ++loadId, v = $("video");
-  v.hidden = true; $("load").hidden = false; showProgress(0); $("loadText").textContent = "Loading video…";
+  v.hidden = true; $("drive").hidden = true; $("drive").removeAttribute("src"); $("load").hidden = false; showProgress(0); $("loadText").textContent = "Loading video…";
   try {
     let url = loaded.get(x.videoId);
     if (!url) {
@@ -235,12 +235,26 @@ async function loadVideo(x, t) {
       if (mine !== loadId) return;
       loaded.set(x.videoId, url = URL.createObjectURL(blob));
     }
-    v.onloadedmetadata = () => { v.currentTime = t; v.play().catch(() => {}); };
+    v.onloadedmetadata = () => {
+      // Audio மட்டும் வந்தால் (H.265 போன்றவை) videoWidth 0 ஆகும்: Drive player-க்கு மாறு
+      if (!v.videoWidth) {
+        v.pause(); v.removeAttribute("src"); v.load(); v.hidden = true;
+        $("drive").src = `https://drive.google.com/file/d/${encodeURIComponent(x.videoId)}/preview`; $("drive").hidden = false;
+        return toast("This browser can’t show this video. Playing in the Drive player. Type the timestamp by hand.", true);
+      }
+      v.currentTime = t; v.play().catch(() => {});
+    };
     v.onerror = () => v.getAttribute("src") && toast("This video format can’t play. Export it as MP4 (H.264).", true);
     v.src = url; v.hidden = false; $("load").hidden = true;
   } catch (e) { if (mine === loadId) $("loadText").textContent = e.message + " Close and try again."; }
 }
-$("dlg").onclose = () => { $("video").pause(); $("video").removeAttribute("src"); $("video").load(); loadId++; };
+// படம் கருப்பா இருந்தால் கையால Drive player-க்கு மாற
+$("useDrive").onclick = () => {
+  const v = $("video");
+  loadId++; v.pause(); v.removeAttribute("src"); v.load(); v.hidden = true; $("load").hidden = true;
+  $("drive").src = `https://drive.google.com/file/d/${encodeURIComponent(current.videoId)}/preview`; $("drive").hidden = false;
+};
+$("dlg").onclose = () => { $("video").pause(); $("video").removeAttribute("src"); $("video").load(); $("drive").removeAttribute("src"); $("drive").hidden = true; loadId++; };
 const getTime = () => Math.max(0, Number($("min").value) * 60 + Number($("sec").value));
 function setTime(t) { $("min").value = Math.floor(t / 60); $("sec").value = Math.floor(t % 60); }
 $("video").ontimeupdate = () => { if (!document.activeElement?.closest(".time")) setTime($("video").currentTime); };
@@ -326,10 +340,18 @@ async function showPdf(x) {
   } catch (e) { toast(e.message, true); }
 }
 $("pdfClose").onclick = () => $("pdfDlg").close();
+// H.265 video upload ஆகாமல் தடுக்கும் (file-ன் தொடக்கம், முடிவு மட்டும் பார்க்கும்)
+async function isHevc(f) {
+  const N = 8 * 1048576;
+  for (const part of [f.slice(0, N), f.slice(Math.max(0, f.size - N))])
+    if (/stsd[\s\S]{12}(hvc1|hev1)/.test(new TextDecoder("latin1").decode(await part.arrayBuffer()))) return true;
+  return false;
+}
 $("file").onchange = async () => {
   const f = $("file").files[0];
   if (!f) return;
   if (f.size > 500 * 1024 * 1024) return toast("File is over 500 MB.", true);
+  if (pick.kind === "video" && await isHevc(f)) return toast("This is an H.265 video. Export it as MP4 (H.264) and upload again.", true);
   busy = true; $("progress").hidden = false; $("upBar").style.width = 0; $("upText").textContent = "Starting…";
   try {
     const { uploadId, url } = await api("initUpload", { ...pick, fileName: f.name, mime: f.type, size: f.size, origin: location.origin });
