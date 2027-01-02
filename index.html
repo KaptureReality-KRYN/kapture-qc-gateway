@@ -66,7 +66,8 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
     <nav id="views" aria-label="Dashboards" hidden><button data-view="lib">Content Dashboard</button><button data-view="assign">New Content</button><button data-view="work">Quality Check</button><button data-view="subj">Subject Wise</button><button data-view="split">Standard Wise</button></nav>
     <div id="lib" hidden>
       <div class="stats" id="libStats"></div>
-      <div class="card"><h3 id="listTitle">Content list</h3><div class="row"><select id="fStat" aria-label="Status" style="flex:1"></select><select id="fSub" aria-label="Subject" style="flex:1"></select></div><input id="fQ" type="search" placeholder="Search library"><div class="scroll" id="libList"></div></div>
+      <details class="card" id="libCheck" hidden></details>
+      <div class="card"><h3 id="listTitle">Content list</h3><button id="libCsv" style="margin-bottom:10px">Export this list (CSV)</button><div class="row"><select id="fStat" aria-label="Status" style="flex:1"></select><select id="fSub" aria-label="Subject" style="flex:1"></select></div><input id="fQ" type="search" placeholder="Search library"><div class="scroll" id="libList"></div></div>
     </div>
     <div id="split" hidden>
       <div class="card bar2">
@@ -158,7 +159,7 @@ function logout() {
   items = []; orphans = []; loaded.forEach(u => URL.revokeObjectURL(u)); loaded.clear();
   ["list", "stats", "storage", "turn"].forEach(i => $(i).innerHTML = ""); $("q").value = ""; $("storageBox").open = false;
   split = []; drafts = {}; splitLoaded = false; ["apkStats", "apkStds", "apkTable"].forEach(i => $(i).innerHTML = "");
-  lib = { head: [], rows: [] }; ["libStats", "libSum", "libList", "fStat", "fSub"].forEach(i => $(i).innerHTML = ""); $("fQ").value = "";
+  lib = { head: [], rows: [] }; ["libCheck", "libStats", "libSum", "libList", "fStat", "fSub"].forEach(i => $(i).innerHTML = ""); $("fQ").value = "";
   me = null; sessionStorage.removeItem("qc3"); show(); }
 function show() {
   $("login").hidden = !!me; $("app").hidden = $("logout").hidden = $("refresh").hidden = !me;
@@ -214,9 +215,36 @@ function renderLib() {
   if (document.activeElement?.id !== "fSub") fill("fSub", "All subjects", subs);
   const find = $("fQ").value.trim().toLowerCase();
   const rows = inState.filter(r => (!$("fSub").value || sub(r) === $("fSub").value) && shown.map(i => r[i]).join(" ").toLowerCase().includes(find));
+  shownLib = rows; checkLib(bi, state);
   $("libList").innerHTML = `<p><small>${rows.length} contents shown</small></p><table>${tr(shown.map(i => lib.head[i]), "th")}${rows.map(r => tr(shown.map(i => r[i]))).join("")}</table>`;
 }
 ["fStat", "fSub", "fQ"].forEach(i => $(i).oninput = renderLib);
+// Library sheet-ல சரி செய்ய வேண்டிய வரிகள் (coordinator-க்கு மட்டும்)
+function checkLib(bi, state) {
+  const col = re => lib.head.findIndex(h => re.test(h));
+  let ni = col(/content.*name|^name$/i); if (ni < 0) ni = col(/content|name/i);
+  const zi = col(/size/i), seen = new Map(), noSize = [], noSub = [];
+  if (ni >= 0) lib.rows.forEach(r => {
+    const name = r[ni].trim(); if (!name) return;
+    const key = name.toLowerCase(); seen.set(key, [name, (seen.get(key)?.[1] || 0) + 1]);
+    if (zi >= 0 && state(r) === "Completed" && !r[zi].trim()) noSize.push(name);
+    if (!r[bi].trim()) noSub.push(name);
+  });
+  const dup = [...seen.values()].filter(v => v[1] > 1).map(v => `${v[0]} (${v[1]} times)`);
+  const groups = [["Same name more than once", dup], ["Completed, but APK size is empty", noSize], ["Subject is empty", noSub]].filter(g => g[1].length);
+  const open = $("libCheck").open;
+  $("libCheck").hidden = me.role !== "coordinator" || !groups.length;
+  $("libCheck").innerHTML = `<summary>⚠️ Library sheet check: ${groups.reduce((t, g) => t + g[1].length, 0)} to fix</summary>${groups.map(([title, list]) => `<p><b>${title} (${list.length}):</b> ${list.map(esc).join(", ")}</p>`).join("")}`;
+  $("libCheck").open = open;
+}
+let shownLib = [];
+$("libCsv").onclick = () => {
+  if (!shownLib.length) return toast("Nothing to export.", true);
+  const cell = v => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+  const blob = new Blob(["\ufeff" + [lib.head, ...shownLib].map(r => r.map((v, i) => /standard|class|grade/i.test(lib.head[i]) ? null : cell(v)).filter(v => v !== null).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${$("listTitle").textContent}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
 $("libStats").onclick = e => {
   const card = e.target.closest("[data-state]");
   if (card) { $("fStat").value = card.dataset.state; renderLib(); $("listTitle").scrollIntoView({ behavior: "smooth", block: "center" }); }
