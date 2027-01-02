@@ -42,7 +42,7 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
 .scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid var(--line);padding:6px 10px;text-align:center;white-space:nowrap}th{background:#e8eaf6}td:first-child,th:first-child{text-align:left}
 .pick{text-align:center;font:inherit;border:2px solid var(--line)}.pick b{font-size:34px}.pick.on{border-color:var(--main);background:#e8eaf6}#app.side{display:grid;grid-template-columns:210px minmax(0,1fr);gap:16px;align-items:start}main:has(#app.side){max-width:1240px}
 #views{grid-row:1;grid-column:1;display:flex;flex-direction:column;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;position:sticky;top:86px}#views button{text-align:left;padding:12px}
-#app.side>#lib,#app.side>#work,#app.side>#split{grid-row:1;grid-column:2;min-width:0}
+#app.side>#lib,#app.side>#work,#app.side>#split,#app.side>#assign,#app.side>#subj{grid-row:1;grid-column:2;min-width:0}
 @media(max-width:700px){#app.side{display:block}#views{position:static;margin-bottom:14px}}
 .chips{display:flex;flex-wrap:wrap;gap:8px}#apkTable input[type=text]{width:100%;min-width:180px;margin:0}#apkTable input[type=checkbox],#split label input{width:auto;margin:0 6px 0 0}
 #split td:first-child{width:1%}#printArea{display:none}@media print{body>*{display:none!important}body{background:#fff;color:#000}body>#printArea{display:block!important}#printArea tr{break-inside:avoid}}
@@ -57,7 +57,7 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
     <button class="go">Sign in</button>
   </form>
   <div id="app" hidden>
-    <nav id="views" aria-label="Dashboards" hidden><button data-view="lib">Content Dashboard</button><button data-view="work">Quality Check</button><button data-view="split">APK Split-up</button></nav>
+    <nav id="views" aria-label="Dashboards" hidden><button data-view="lib">Content Dashboard</button><button data-view="assign">New Content</button><button data-view="work">Quality Check</button><button data-view="subj">Subject Wise</button><button data-view="split">Standard Wise</button></nav>
     <div id="lib" hidden>
       <div class="stats" id="libStats"></div>
       <div class="card"><h3 id="listTitle">Content list</h3><div class="row"><select id="fStat" aria-label="Status" style="flex:1"></select><select id="fSub" aria-label="Subject" style="flex:1"></select></div><input id="fQ" type="search" placeholder="Search library"><div class="scroll" id="libList"></div></div>
@@ -71,6 +71,11 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
         <div class="row" id="apkSaveRow" style="margin-top:12px"><button class="go" id="apkSave">Save</button><button id="apkUndo">Discard changes</button><span id="apkDirty"></span></div>
       </div>
       <div class="card"><h3>Export</h3><div class="row" style="align-items:center"><select id="expScope" aria-label="Export scope" style="flex:1"><option value="one">Selected standard</option><option value="all">All standards</option></select><label><input id="expApk" type="checkbox">Include APK names (internal)</label><button id="expCsv">Export Excel (CSV)</button><button id="expPdf">Export PDF</button></div></div>
+    </div>
+    <div id="assign" hidden>
+    <form class="card" id="create" hidden><h3>New content</h3><input id="cname" placeholder="Content name" required><select id="cdev" required></select><label>Storyboard PDF (up to 20 MB)<input id="cpdf" type="file" accept=".pdf" required></label><button class="go" id="cbtn">Assign content</button></form>
+    </div>
+    <div id="subj" hidden>
       <div class="card"><h3>Subject count</h3><div class="scroll" id="libSum"></div></div>
     </div>
     <div id="work">
@@ -79,7 +84,6 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
     <details class="card" id="storageBox"><summary>Manage storage</summary><div id="storage"></div></details>
     <div class="card turn" id="turn"></div>
     <div class="stats" id="stats"></div>
-    <form class="card" id="create" hidden><h3>New content</h3><input id="cname" placeholder="Content name" required><select id="cdev" required></select><label>Storyboard PDF (up to 20 MB)<input id="cpdf" type="file" accept=".pdf" required></label><button class="go" id="cbtn">Assign content</button></form>
     <div class="card" id="progress" hidden><small id="upText"></small><div class="bar"><i id="upBar"></i></div></div>
     <input id="file" type="file" hidden>
     <input id="q" type="search" placeholder="Search content or developer">
@@ -143,7 +147,7 @@ async function act(action, data, msg) {
 function logout() {
   items = []; orphans = []; loaded.forEach(u => URL.revokeObjectURL(u)); loaded.clear();
   ["list", "stats", "storage", "turn"].forEach(i => $(i).innerHTML = ""); $("q").value = ""; $("storageBox").open = false;
-  split = []; drafts = {}; ["apkStats", "apkStds", "apkTable"].forEach(i => $(i).innerHTML = "");
+  split = []; drafts = {}; splitLoaded = false; ["apkStats", "apkStds", "apkTable"].forEach(i => $(i).innerHTML = "");
   lib = { head: [], rows: [] }; ["libStats", "libSum", "libList", "fStat", "fSub"].forEach(i => $(i).innerHTML = ""); $("fQ").value = "";
   me = null; sessionStorage.removeItem("qc3"); show(); }
 function show() {
@@ -151,6 +155,8 @@ function show() {
   $("who").textContent = me ? `${me.label} (${me.user})` : "";
   if (!me) { $("pdfDlg").close(); $("pdfFrame").src = "about:blank"; return $("dlg").close(); }
   $("create").hidden = me.role !== "coordinator";
+  document.querySelector('[data-view="assign"]').hidden = me.role !== "coordinator";
+  document.querySelector('[data-view="work"]').textContent = "Quality Check";
   $("views").hidden = !["coordinator", "management"].includes(me.role);
   $("app").classList.toggle("side", !$("views").hidden);
   setView(["coordinator", "management"].includes(me.role) ? "lib" : "work");
@@ -162,7 +168,7 @@ function show() {
 }
 function setView(v) {
   view = v;
-  ["lib", "work", "split"].forEach(id => $(id).hidden = v !== id);
+  ["lib", "assign", "work", "subj", "split"].forEach(id => $(id).hidden = v !== id);
   document.querySelectorAll("[data-view]").forEach(b => b.className = b.dataset.view === v ? "go" : "");
 }
 $("views").onclick = e => { const v = e.target.dataset.view; if (v) { setView(v); sync(); } };
@@ -172,7 +178,7 @@ async function loadLib() {
     const [r, s] = await Promise.all([api("library"), view === "split" ? api("split") : null]);
     if (!me) return;
     lib = r; renderLib();
-    if (s && seq === splitSeq) split = s.rows;
+    if (s && seq === splitSeq) { split = s.rows; splitLoaded = true; }
     // type பண்ணிட்டு இருக்கும்போது auto refresh table-ஐ மாற்றாது
     if (view === "split" && !$("apkTable").contains(document.activeElement)) renderSplit();
   }
@@ -208,7 +214,7 @@ $("libStats").onclick = e => {
 // ---------- APK Split-up ----------
 const STDS = ["LKG", "UKG", ...Array.from({ length: 12 }, (_, i) => String(i + 1)), "COMMON"];
 const stdName = s => s === "COMMON" ? "Common" : /^\d/.test(s) ? "Std " + s : s;
-let split = [], drafts = {}, std = "LKG", splitSeq = 0;
+let split = [], drafts = {}, std = "LKG", splitSeq = 0, splitLoaded = false;
 const saved = s => new Map(split.filter(r => r[0] === s).map(r => [r[1], r[2]]));
 const chosen = s => drafts[s] || saved(s);
 // Library-ல Completed ஆன content எல்லாம் = ready APK
@@ -223,6 +229,7 @@ function ready() {
   return out;
 }
 function renderSplit() {
+  if (!splitLoaded) return;
   const apks = ready(), edit = me.role === "coordinator", map = chosen(std);
   $("apkStats").innerHTML = [["Ready APKs", apks.size], ["Contents offered to schools", split.length]].map(([l, n]) => `<div class="card"><b>${n}</b> ${l}</div>`).join("");
   $("apkStds").innerHTML = STDS.map(s => `<button class="${s === std ? "go" : ""}" data-std="${s}">${stdName(s)} (${saved(s).size})${drafts[s] ? " •" : ""}</button>`).join("");
@@ -289,7 +296,8 @@ const LABEL = { all: "All", waiting: "Waiting for video", review: "In review", c
 const options = sel => `<option value="">Choose developer</option>` + devs.map(d => `<option ${d === sel ? "selected" : ""}>${esc(d)}</option>`).join("");
 async function sync() {
   if (!me) return;
-  if (view !== "work") return loadLib();
+  if (["lib", "subj", "split"].includes(view)) loadLib();
+  // எந்த page-ல இருந்தாலும் developer list, status, notification update ஆகும்
   try {
     const r = await api("sync"); items = r.items.reverse(); devs = r.devs;
     if (document.activeElement !== $("cdev")) $("cdev").innerHTML = options($("cdev").value);
@@ -301,6 +309,8 @@ async function sync() {
     $("alert").textContent = "Storage is almost full. Delete a video you no longer need under Manage storage below. Uploads stop at the limit. If a developer can’t be reached, the coordinator can delete.";
     orphans = r.orphans || []; renderStorage(r.used >= r.warn);
     render();
+    const waiting = me.role === "coordinator" ? items.filter(x => x.status === "package").length : 0;
+    document.querySelector('[data-view="work"]').textContent = `Quality Check${waiting ? ` (${waiting})` : ""}`;
   } catch (e) { toast(e.message, true); }
 }
 function render() {
