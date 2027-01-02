@@ -42,7 +42,7 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
 .scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid var(--line);padding:6px 10px;text-align:center;white-space:nowrap}th{background:#e8eaf6}td:first-child,th:first-child{text-align:left}
 .pick{text-align:center;font:inherit;border:2px solid var(--line)}.pick b{font-size:34px}.pick.on{border-color:var(--main);background:#e8eaf6}#app.side{display:grid;grid-template-columns:210px minmax(0,1fr);gap:16px;align-items:start}main:has(#app.side){max-width:1240px}
 #views{grid-row:1;grid-column:1;display:flex;flex-direction:column;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;position:sticky;top:86px}#views button{text-align:left;padding:12px}
-#app.side>#lib,#app.side>#work{grid-row:1;grid-column:2;min-width:0}
+#app.side>#lib,#app.side>#work,#app.side>#split{grid-row:1;grid-column:2;min-width:0}
 @media(max-width:700px){#app.side{display:block}#views{position:static;margin-bottom:14px}}
 </style>
 </head>
@@ -55,10 +55,12 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
     <button class="go">Sign in</button>
   </form>
   <div id="app" hidden>
-    <nav id="views" aria-label="Dashboards" hidden><button data-view="lib">Content Dashboard</button><button data-view="work">Quality Check</button></nav>
+    <nav id="views" aria-label="Dashboards" hidden><button data-view="lib">Content Dashboard</button><button data-view="work">Quality Check</button><button data-view="split">Content Split-up</button></nav>
     <div id="lib" hidden>
       <div class="stats" id="libStats"></div>
       <div class="card"><h3 id="listTitle">Content list</h3><div class="row"><select id="fStat" aria-label="Status" style="flex:1"></select><select id="fSub" aria-label="Subject" style="flex:1"></select></div><input id="fQ" type="search" placeholder="Search library"><div class="scroll" id="libList"></div></div>
+    </div>
+    <div id="split" hidden>
       <div class="card"><h3>Subject count</h3><div class="scroll" id="libSum"></div></div>
     </div>
     <div id="work">
@@ -150,7 +152,7 @@ function show() {
 }
 function setView(v) {
   view = v;
-  $("lib").hidden = v !== "lib"; $("work").hidden = v !== "work";
+  ["lib", "work", "split"].forEach(id => $(id).hidden = v !== id);
   document.querySelectorAll("[data-view]").forEach(b => b.className = b.dataset.view === v ? "go" : "");
 }
 $("views").onclick = e => { const v = e.target.dataset.view; if (v) { setView(v); sync(); } };
@@ -189,7 +191,7 @@ const LABEL = { all: "All", waiting: "Waiting for video", review: "In review", c
 const options = sel => `<option value="">Choose developer</option>` + devs.map(d => `<option ${d === sel ? "selected" : ""}>${esc(d)}</option>`).join("");
 async function sync() {
   if (!me) return;
-  if (view === "lib") return loadLib();
+  if (view !== "work") return loadLib();
   try {
     const r = await api("sync"); items = r.items.reverse(); devs = r.devs;
     if (document.activeElement !== $("cdev")) $("cdev").innerHTML = options($("cdev").value);
