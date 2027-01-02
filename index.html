@@ -40,10 +40,11 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
 .ring::before{content:"";position:absolute;inset:10px;border-radius:50%;background:#11152b}.ring b{position:relative;font-size:22px}
 .item{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:10px 0}.turn{font-size:17px;font-weight:700}
 .scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid var(--line);padding:6px 10px;text-align:center;white-space:nowrap}th{background:#e8eaf6}td:first-child,th:first-child{text-align:left}
+.pick{text-align:center;font:inherit;border:2px solid var(--line)}.pick b{font-size:34px}.pick.on{border-color:var(--main);background:#e8eaf6}#views button{flex:1;padding:12px}
 </style>
 </head>
 <body>
-<header><span class="logo"><img src="./Website%20logo.png" alt="Kapture Reality" onerror="this.parentNode.textContent='Kapture Reality'"></span><b>VR QC Portal v4</b><small id="who"></small><button id="refresh" hidden>Refresh</button><button id="logout" hidden>Log out</button></header>
+<header><span class="logo"><img src="./Website%20logo.png" alt="Kapture Reality" onerror="this.parentNode.textContent='Kapture Reality'"></span><b>VR QC Portal v6</b><small id="who"></small><button id="refresh" hidden>Refresh</button><button id="logout" hidden>Log out</button></header>
 <main>
   <form class="card" id="login" style="max-width:380px;margin:40px auto">
     <h2>Sign in</h2>
@@ -51,12 +52,11 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
     <button class="go">Sign in</button>
   </form>
   <div id="app" hidden>
-    <div class="row" id="views" style="margin-bottom:14px" hidden><button data-view="work">Workflow</button><button data-view="lib">Content Library</button></div>
+    <div class="row" id="views" style="margin-bottom:14px" hidden><button data-view="lib">Content Dashboard</button><button data-view="work">Video Workflow</button></div>
     <div id="lib" hidden>
       <div class="stats" id="libStats"></div>
-      <div class="card"><h3>Status by standard</h3><div class="scroll" id="libStat"></div></div>
-      <div class="card"><h3>Standard and subject count</h3><div class="scroll" id="libSum"></div></div>
-      <div class="card"><h3>Content list</h3><div class="row"><select id="fStat" aria-label="Status" style="flex:1"></select><select id="fStd" aria-label="Standard" style="flex:1"></select><select id="fSub" aria-label="Subject" style="flex:1"></select></div><input id="fQ" type="search" placeholder="Search library"><div class="scroll" id="libList"></div></div>
+      <div class="card"><h3 id="listTitle">Content list</h3><div class="row"><select id="fStat" aria-label="Status" style="flex:1"></select><select id="fSub" aria-label="Subject" style="flex:1"></select></div><input id="fQ" type="search" placeholder="Search library"><div class="scroll" id="libList"></div></div>
+      <div class="card"><h3>Subject count</h3><div class="scroll" id="libSum"></div></div>
     </div>
     <div id="work">
     <div class="card"><div class="bar"><i id="useBar"></i></div><small id="useText"></small></div>
@@ -128,7 +128,7 @@ async function act(action, data, msg) {
 function logout() {
   items = []; orphans = []; loaded.forEach(u => URL.revokeObjectURL(u)); loaded.clear();
   ["list", "stats", "storage", "turn"].forEach(i => $(i).innerHTML = ""); $("q").value = ""; $("storageBox").open = false;
-  lib = { head: [], rows: [] }; ["libStats", "libStat", "libSum", "libList", "fStat", "fStd", "fSub"].forEach(i => $(i).innerHTML = ""); $("fQ").value = "";
+  lib = { head: [], rows: [] }; ["libStats", "libSum", "libList", "fStat", "fSub"].forEach(i => $(i).innerHTML = ""); $("fQ").value = "";
   me = null; sessionStorage.removeItem("qc3"); show(); }
 function show() {
   $("login").hidden = !!me; $("app").hidden = $("logout").hidden = $("refresh").hidden = !me;
@@ -136,7 +136,8 @@ function show() {
   if (!me) { $("pdfDlg").close(); $("pdfFrame").src = "about:blank"; return $("dlg").close(); }
   $("create").hidden = me.role !== "coordinator";
   $("views").hidden = me.role !== "coordinator";
-  setView(me.role === "management" ? "lib" : "work");
+  setView(["coordinator", "management"].includes(me.role) ? "lib" : "work");
+  if (me.role === "manager") toast("Old Code.gs is still live. Deploy a new version.", true);
   const tabs = ["all", "waiting", "review", "changes", "approved", "package", "completed"].filter(t => me.role !== "qc" || !["package", "completed"].includes(t));
   tab = me.role === "qc" ? "review" : "all";
   $("tabs").innerHTML = tabs.map(t => `<button data-tab="${t}" class="${t === tab ? "go" : ""}">${LABEL[t]}</button>`).join("");
@@ -153,29 +154,32 @@ async function loadLib() {
   catch (e) { toast(e.message, true); }
 }
 function renderLib() {
-  const col = re => lib.head.findIndex(h => re.test(h)), si = col(/standard|class|grade/i), bi = col(/subject/i);
-  if (si < 0 || bi < 0) return $("libSum").innerHTML = "<p>The Library sheet needs Standard and Subject headings in row 1.</p>";
-  const std = r => r[si].trim().toUpperCase() || "COMMON", sub = r => r[bi].trim().toUpperCase() || "OTHER";
-  const rank = s => /^LKG/.test(s) ? -2 : /^UKG/.test(s) ? -1 : parseInt(s.match(/\d+/)?.[0] ?? 99);
-  const stds = [...new Set(lib.rows.map(std))].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const col = re => lib.head.findIndex(h => re.test(h)), bi = col(/subject/i);
+  if (bi < 0) return $("libSum").innerHTML = "<p>The Library sheet needs a Subject heading in row 1.</p>";
+  const sub = r => r[bi].trim().toUpperCase() || "OTHER";
   const subs = [...new Set(lib.rows.map(sub))].sort();
+  const shown = lib.head.map((name, i) => i).filter(i => !/standard|class|grade/i.test(lib.head[i])); // Standard column காட்டாது
   const STATES = ["Completed", "Ongoing", "Future"], ti = col(/status/i);
   const state = r => { const t = String(r[ti] || ""); return /ongoing|progress/i.test(t) ? "Ongoing" : /future|upcoming|plan/i.test(t) ? "Future" : "Completed"; };
   const pickState = $("fStat").value, inState = lib.rows.filter(r => !pickState || state(r) === pickState);
-  const count = (s, b, list = inState) => list.filter(r => (!s || std(r) === s) && (!b || sub(r) === b)).length;
-  $("libStats").innerHTML = [["Total contents", lib.rows.length], ...STATES.map(t => [t, lib.rows.filter(r => state(r) === t).length]), ["Standards", stds.length], ["Subjects", subs.length]].map(([l, n]) => `<div class="card"><b>${n}</b>${l}</div>`).join("");
+  $("libStats").innerHTML = ["", ...STATES].map(t => `<button class="card pick ${pickState === t ? "on" : ""}" data-state="${t}"><b>${lib.rows.filter(r => !t || state(r) === t).length}</b><br>${t || "All contents"}</button>`).join("");
+  $("listTitle").textContent = `${pickState || "All"} content list`;
   const tr = (cells, tag = "td") => `<tr>${cells.map(c => `<${tag}>${esc(c)}</${tag}>`).join("")}</tr>`;
-  $("libSum").innerHTML = `<table>${tr(["Subject", ...stds, "Total"], "th")}${subs.map(b => tr([b, ...stds.map(s => count(s, b) || "-"), count("", b)])).join("")}${tr(["Total", ...stds.map(s => count(s, "")), inState.length], "th")}</table>`;
-  $("libStat").innerHTML = `<table>${tr(["Status", ...stds, "Total"], "th")}${STATES.map(t => { const l = lib.rows.filter(r => state(r) === t); return tr([t, ...stds.map(s => count(s, "", l) || "-"), l.length]); }).join("")}${tr(["Total", ...stds.map(s => count(s, "", lib.rows)), lib.rows.length], "th")}</table>`;
+  const count = (b, t) => lib.rows.filter(r => (!b || sub(r) === b) && (!t || state(r) === t)).length;
+  const line = (label, b, tag) => tr([label, ...STATES.map(t => count(b, t) || "-"), count(b, "")], tag);
+  $("libSum").innerHTML = `<table>${tr(["Subject", ...STATES, "Total"], "th")}${subs.map(b => line(b, b)).join("")}${line("Total", "", "th")}</table>`;
   const fill = (id, label, list) => { const old = $(id).value; $(id).innerHTML = `<option value="">${label}</option>` + list.map(v => `<option>${esc(v)}</option>`).join(""); $(id).value = list.includes(old) ? old : ""; };
   if (document.activeElement?.id !== "fStat") fill("fStat", "All status", STATES);
-  if (document.activeElement?.id !== "fStd") fill("fStd", "All standards", stds);
   if (document.activeElement?.id !== "fSub") fill("fSub", "All subjects", subs);
   const find = $("fQ").value.trim().toLowerCase();
-  const rows = inState.filter(r => (!$("fStd").value || std(r) === $("fStd").value) && (!$("fSub").value || sub(r) === $("fSub").value) && r.join(" ").toLowerCase().includes(find));
-  $("libList").innerHTML = `<p><small>${rows.length} contents shown</small></p><table>${tr(lib.head, "th")}${rows.map(r => tr(r)).join("")}</table>`;
+  const rows = inState.filter(r => (!$("fSub").value || sub(r) === $("fSub").value) && shown.map(i => r[i]).join(" ").toLowerCase().includes(find));
+  $("libList").innerHTML = `<p><small>${rows.length} contents shown</small></p><table>${tr(shown.map(i => lib.head[i]), "th")}${rows.map(r => tr(shown.map(i => r[i]))).join("")}</table>`;
 }
-["fStat", "fStd", "fSub", "fQ"].forEach(i => $(i).oninput = renderLib);
+["fStat", "fSub", "fQ"].forEach(i => $(i).oninput = renderLib);
+$("libStats").onclick = e => {
+  const card = e.target.closest("[data-state]");
+  if (card) { $("fStat").value = card.dataset.state; renderLib(); $("listTitle").scrollIntoView({ behavior: "smooth", block: "center" }); }
+};
 const LABEL = { all: "All", waiting: "Waiting for video", review: "In review", changes: "Changes needed", approved: "Correction done", package: "With coordinator", completed: "Completed" };
 const options = sel => `<option value="">Choose developer</option>` + devs.map(d => `<option ${d === sel ? "selected" : ""}>${esc(d)}</option>`).join("");
 async function sync() {
