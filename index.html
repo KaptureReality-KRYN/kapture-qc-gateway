@@ -45,7 +45,7 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
 #app.side>#lib,#app.side>#work,#app.side>#split{grid-row:1;grid-column:2;min-width:0}
 @media(max-width:700px){#app.side{display:block}#views{position:static;margin-bottom:14px}}
 .chips{display:flex;flex-wrap:wrap;gap:8px}#apkTable input[type=text]{width:100%;min-width:180px;margin:0}#apkTable input[type=checkbox],#split label input{width:auto;margin:0 6px 0 0}
-#printArea{display:none}@media print{body>*{display:none!important}body{background:#fff;color:#000}body>#printArea{display:block!important}#printArea tr{break-inside:avoid}}
+#split td:first-child{width:1%}#printArea{display:none}@media print{body>*{display:none!important}body{background:#fff;color:#000}body>#printArea{display:block!important}#printArea tr{break-inside:avoid}}
 </style>
 </head>
 <body>
@@ -230,10 +230,12 @@ function renderSplit() {
   $("apkSaveRow").hidden = !edit; $("apkOnlyBox").hidden = !edit;
   $("apkSave").disabled = $("apkUndo").disabled = !drafts[std];
   $("apkDirty").textContent = drafts[std] ? "Unsaved changes" : "";
+  $("apkTitle").textContent += ` (${map.size} selected of ${ready().size})`;
   const find = $("apkQ").value.trim().toLowerCase(), only = !edit || $("apkOnly").checked;
-  const names = [...new Set([...apks.keys(), ...map.keys()])].filter(a => (!only || map.has(a)) && `${a} ${apks.get(a) || ""} ${map.get(a) || ""}`.toLowerCase().includes(find));
-  const head = [...(edit ? ["Select"] : []), "APK name", "Subject", `Name for ${stdName(std)}`];
-  $("apkTable").innerHTML = names.length ? `<table><tr>${head.map(x => `<th>${x}</th>`).join("")}</tr>${names.map(a => `<tr data-apk="${esc(a)}">${edit ? `<td><input type="checkbox" aria-label="Select" ${map.has(a) ? "checked" : ""}></td>` : ""}<td>${esc(a)}${apks.has(a) ? "" : " <small>(not in completed list)</small>"}</td><td>${esc(apks.get(a) || "-")}</td><td>${edit ? `<input type="text" aria-label="Name" placeholder="${esc(a)}" value="${esc(map.get(a) || "")}">` : esc(map.get(a))}</td></tr>`).join("")}</table>` : `<p>${edit && !only ? "No completed content found in the Library sheet." : "Nothing added for this standard yet."}</p>`;
+  const all = [...new Set([...apks.keys(), ...map.keys()])]; // எண் filter பண்ணினாலும் மாறாது
+  const names = all.filter(a => (!only || map.has(a)) && `${a} ${apks.get(a) || ""} ${map.get(a) || ""}`.toLowerCase().includes(find));
+  const head = [...(edit ? ["Select"] : []), "No.", "APK name", "Subject", `Name for ${stdName(std)}`];
+  $("apkTable").innerHTML = names.length ? `<table><tr>${head.map(x => `<th>${x}</th>`).join("")}</tr>${names.map(a => `<tr data-apk="${esc(a)}">${edit ? `<td><input type="checkbox" aria-label="Select" ${map.has(a) ? "checked" : ""}></td>` : ""}<td>${all.indexOf(a) + 1}</td><td>${esc(a)}${apks.has(a) ? "" : " <small>(not in completed list)</small>"}</td><td>${esc(apks.get(a) || "-")}</td><td>${edit ? `<input type="text" aria-label="Name" placeholder="${esc(a)}" value="${esc(map.get(a) || "")}">` : esc(map.get(a))}</td></tr>`).join("")}</table>` : `<p>${edit && !only ? "No completed content found in the Library sheet." : "Nothing added for this standard yet."}</p>`;
 }
 $("apkStds").onclick = e => { const b = e.target.closest("[data-std]"); if (b) { std = b.dataset.std; renderSplit(); } };
 $("apkQ").oninput = $("apkOnly").onchange = renderSplit;
@@ -244,6 +246,7 @@ $("apkTable").oninput = e => {
   const map = drafts[std] ||= saved(std);
   box.checked ? map.set(row.dataset.apk, name.value) : map.delete(row.dataset.apk);
   $("apkSave").disabled = $("apkUndo").disabled = false; $("apkDirty").textContent = "Unsaved changes";
+  $("apkTitle").textContent = `${stdName(std)} content names (${map.size} selected of ${ready().size})`;
 };
 $("apkUndo").onclick = () => { delete drafts[std]; renderSplit(); };
 $("apkSave").onclick = async () => {
