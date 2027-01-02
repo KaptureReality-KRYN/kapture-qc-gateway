@@ -44,6 +44,8 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
 #views{grid-row:1;grid-column:1;display:flex;flex-direction:column;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;position:sticky;top:86px}#views button{text-align:left;padding:12px}
 #app.side>#lib,#app.side>#work,#app.side>#split{grid-row:1;grid-column:2;min-width:0}
 @media(max-width:700px){#app.side{display:block}#views{position:static;margin-bottom:14px}}
+.chips{display:flex;flex-wrap:wrap;gap:8px}#apkTable input[type=text]{width:100%;min-width:180px;margin:0}#apkTable input[type=checkbox],#split label input{width:auto;margin:0 6px 0 0}
+#printArea{display:none}@media print{body>*{display:none!important}body{background:#fff;color:#000}body>#printArea{display:block!important}#printArea tr{break-inside:avoid}}
 </style>
 </head>
 <body>
@@ -55,12 +57,20 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
     <button class="go">Sign in</button>
   </form>
   <div id="app" hidden>
-    <nav id="views" aria-label="Dashboards" hidden><button data-view="lib">Content Dashboard</button><button data-view="work">Quality Check</button><button data-view="split">Content Split-up</button></nav>
+    <nav id="views" aria-label="Dashboards" hidden><button data-view="lib">Content Dashboard</button><button data-view="work">Quality Check</button><button data-view="split">APK Split-up</button></nav>
     <div id="lib" hidden>
       <div class="stats" id="libStats"></div>
       <div class="card"><h3 id="listTitle">Content list</h3><div class="row"><select id="fStat" aria-label="Status" style="flex:1"></select><select id="fSub" aria-label="Subject" style="flex:1"></select></div><input id="fQ" type="search" placeholder="Search library"><div class="scroll" id="libList"></div></div>
     </div>
     <div id="split" hidden>
+      <div class="stats" id="apkStats"></div>
+      <div class="card"><h3>Standard</h3><div class="chips" id="apkStds"></div></div>
+      <div class="card"><h3 id="apkTitle"></h3>
+        <div class="row" style="align-items:center"><input id="apkQ" type="search" placeholder="Search APK or subject" style="flex:1"><label id="apkOnlyBox"><input id="apkOnly" type="checkbox">Show selected only</label></div>
+        <div class="scroll" id="apkTable"></div>
+        <div class="row" id="apkSaveRow" style="margin-top:12px"><button class="go" id="apkSave">Save</button><button id="apkUndo">Discard changes</button><span id="apkDirty"></span></div>
+      </div>
+      <div class="card"><h3>Export</h3><div class="row" style="align-items:center"><select id="expScope" aria-label="Export scope" style="flex:1"><option value="one">Selected standard</option><option value="all">All standards</option></select><label><input id="expApk" type="checkbox">Include APK names (internal)</label><button id="expCsv">Export Excel (CSV)</button><button id="expPdf">Export PDF</button></div></div>
       <div class="card"><h3>Subject count</h3><div class="scroll" id="libSum"></div></div>
     </div>
     <div id="work">
@@ -133,6 +143,7 @@ async function act(action, data, msg) {
 function logout() {
   items = []; orphans = []; loaded.forEach(u => URL.revokeObjectURL(u)); loaded.clear();
   ["list", "stats", "storage", "turn"].forEach(i => $(i).innerHTML = ""); $("q").value = ""; $("storageBox").open = false;
+  split = []; drafts = {}; ["apkStats", "apkStds", "apkTable"].forEach(i => $(i).innerHTML = "");
   lib = { head: [], rows: [] }; ["libStats", "libSum", "libList", "fStat", "fSub"].forEach(i => $(i).innerHTML = ""); $("fQ").value = "";
   me = null; sessionStorage.removeItem("qc3"); show(); }
 function show() {
@@ -156,7 +167,15 @@ function setView(v) {
 }
 $("views").onclick = e => { const v = e.target.dataset.view; if (v) { setView(v); sync(); } };
 async function loadLib() {
-  try { const r = await api("library"); if (!me) return; lib = r; renderLib(); }
+  try {
+    const seq = splitSeq;
+    const [r, s] = await Promise.all([api("library"), view === "split" ? api("split") : null]);
+    if (!me) return;
+    lib = r; renderLib();
+    if (s && seq === splitSeq) split = s.rows;
+    // type பண்ணிட்டு இருக்கும்போது auto refresh table-ஐ மாற்றாது
+    if (view === "split" && !$("apkTable").contains(document.activeElement)) renderSplit();
+  }
   catch (e) { toast(e.message, true); }
 }
 function renderLib() {
@@ -186,6 +205,83 @@ $("libStats").onclick = e => {
   const card = e.target.closest("[data-state]");
   if (card) { $("fStat").value = card.dataset.state; renderLib(); $("listTitle").scrollIntoView({ behavior: "smooth", block: "center" }); }
 };
+// ---------- APK Split-up ----------
+const STDS = ["LKG", "UKG", ...Array.from({ length: 12 }, (_, i) => String(i + 1)), "COMMON"];
+const stdName = s => s === "COMMON" ? "Common" : /^\d/.test(s) ? "Std " + s : s;
+let split = [], drafts = {}, std = "LKG", splitSeq = 0;
+const saved = s => new Map(split.filter(r => r[0] === s).map(r => [r[1], r[2]]));
+const chosen = s => drafts[s] || saved(s);
+// Library-ல Completed ஆன content எல்லாம் = ready APK
+function ready() {
+  const col = re => lib.head.findIndex(h => re.test(h));
+  let ni = col(/content.*name|^name$/i); if (ni < 0) ni = col(/content|name/i);
+  const bi = col(/subject/i), ti = col(/status/i), out = new Map();
+  if (ni >= 0) lib.rows.forEach(r => {
+    const apk = r[ni].trim();
+    if (apk && !/ongoing|progress|future|upcoming|plan/i.test(r[ti] || "")) out.set(apk, (r[bi] || "").trim());
+  });
+  return out;
+}
+function renderSplit() {
+  const apks = ready(), edit = me.role === "coordinator", map = chosen(std);
+  $("apkStats").innerHTML = [["Ready APKs", apks.size], ["Contents offered to schools", split.length]].map(([l, n]) => `<div class="card"><b>${n}</b> ${l}</div>`).join("");
+  $("apkStds").innerHTML = STDS.map(s => `<button class="${s === std ? "go" : ""}" data-std="${s}">${stdName(s)} (${saved(s).size})${drafts[s] ? " •" : ""}</button>`).join("");
+  $("apkTitle").textContent = `${stdName(std)} content names`;
+  $("apkSaveRow").hidden = !edit; $("apkOnlyBox").hidden = !edit;
+  $("apkSave").disabled = $("apkUndo").disabled = !drafts[std];
+  $("apkDirty").textContent = drafts[std] ? "Unsaved changes" : "";
+  const find = $("apkQ").value.trim().toLowerCase(), only = !edit || $("apkOnly").checked;
+  const names = [...new Set([...apks.keys(), ...map.keys()])].filter(a => (!only || map.has(a)) && `${a} ${apks.get(a) || ""} ${map.get(a) || ""}`.toLowerCase().includes(find));
+  const head = [...(edit ? ["Select"] : []), "APK name", "Subject", `Name for ${stdName(std)}`];
+  $("apkTable").innerHTML = names.length ? `<table><tr>${head.map(x => `<th>${x}</th>`).join("")}</tr>${names.map(a => `<tr data-apk="${esc(a)}">${edit ? `<td><input type="checkbox" aria-label="Select" ${map.has(a) ? "checked" : ""}></td>` : ""}<td>${esc(a)}${apks.has(a) ? "" : " <small>(not in completed list)</small>"}</td><td>${esc(apks.get(a) || "-")}</td><td>${edit ? `<input type="text" aria-label="Name" placeholder="${esc(a)}" value="${esc(map.get(a) || "")}">` : esc(map.get(a))}</td></tr>`).join("")}</table>` : `<p>${edit && !only ? "No completed content found in the Library sheet." : "Nothing added for this standard yet."}</p>`;
+}
+$("apkStds").onclick = e => { const b = e.target.closest("[data-std]"); if (b) { std = b.dataset.std; renderSplit(); } };
+$("apkQ").oninput = $("apkOnly").onchange = renderSplit;
+$("apkTable").oninput = e => {
+  const row = e.target.closest("[data-apk]"); if (!row || me.role !== "coordinator") return;
+  const box = row.querySelector("[type=checkbox]"), name = row.querySelector("[type=text]");
+  if (e.target === name && name.value) box.checked = true;
+  const map = drafts[std] ||= saved(std);
+  box.checked ? map.set(row.dataset.apk, name.value) : map.delete(row.dataset.apk);
+  $("apkSave").disabled = $("apkUndo").disabled = false; $("apkDirty").textContent = "Unsaved changes";
+};
+$("apkUndo").onclick = () => { delete drafts[std]; renderSplit(); };
+$("apkSave").onclick = async () => {
+  const s = std, sent = JSON.stringify([...drafts[s]]);
+  const list = [...drafts[s]].map(([apk, name]) => ({ apk, name: name.trim() || apk }));
+  $("apkSave").disabled = true;
+  try {
+    await api("saveSplit", { std: s, items: list });
+    splitSeq++;
+    split = split.filter(r => r[0] !== s).concat(list.map(i => [s, i.apk, i.name]));
+    if (drafts[s] && JSON.stringify([...drafts[s]]) === sent) delete drafts[s];
+    toast(`${stdName(s)} saved`);
+  } catch (e) { toast(e.message, true); }
+  renderSplit();
+};
+// Export (save பண்ண data மட்டும்)
+function exportData() {
+  const list = $("expScope").value === "all" ? STDS : [std], withApk = $("expApk").checked, apks = ready();
+  if (list.some(s => drafts[s])) return toast("Save your changes before exporting.", true);
+  const rows = list.flatMap(s => [...saved(s)].map(([apk, name], i) => [stdName(s), i + 1, name, apks.get(apk) || "", ...(withApk ? [apk] : [])]));
+  if (!rows.length) return toast("Nothing saved to export.", true);
+  return { head: ["Standard", "S.No", "Content Name", "Subject", ...(withApk ? ["APK Name"] : [])], rows, title: $("expScope").value === "all" ? "All standards" : stdName(std) };
+}
+$("expCsv").onclick = () => {
+  const d = exportData(); if (!d) return;
+  const cell = v => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+  const blob = new Blob(["\ufeff" + [d.head, ...d.rows].map(r => r.map(cell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `Content list - ${d.title}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$("expPdf").onclick = () => {
+  const d = exportData(); if (!d) return;
+  let box = $("printArea");
+  if (!box) { box = document.createElement("div"); box.id = "printArea"; document.body.appendChild(box); }
+  box.innerHTML = `<h2>Kapture Reality — Content list (${esc(d.title)})</h2><table><tr>${d.head.map(x => `<th>${x}</th>`).join("")}</tr>${d.rows.map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</table>`;
+  print();
+};
+
 const LABEL = { all: "All", waiting: "Waiting for video", review: "In review", changes: "Changes needed", approved: "Correction done", package: "With coordinator", completed: "Completed" };
 const options = sel => `<option value="">Choose developer</option>` + devs.map(d => `<option ${d === sel ? "selected" : ""}>${esc(d)}</option>`).join("");
 async function sync() {
@@ -435,7 +531,7 @@ $("file").onchange = async () => {
   finally { busy = false; }
 };
 $("q").oninput = render; $("logout").onclick = logout; $("refresh").onclick = sync;
-onbeforeunload = e => { if (busy) e.preventDefault(); };
+onbeforeunload = e => { if (busy || Object.keys(drafts).length) e.preventDefault(); };
 setInterval(() => { if (!busy && !$("dlg").open) sync(); }, 30000);
 show();
 </script>
