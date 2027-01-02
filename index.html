@@ -40,12 +40,18 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
 .ring::before{content:"";position:absolute;inset:10px;border-radius:50%;background:#11152b}.ring b{position:relative;font-size:22px}
 .item{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:10px 0}.turn{font-size:17px;font-weight:700}
 .scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid var(--line);padding:6px 10px;text-align:center;white-space:nowrap}th{background:#e8eaf6}td:first-child,th:first-child{text-align:left}
-.pick{text-align:center;font:inherit;border:2px solid var(--line)}.pick b{font-size:34px}.pick.on{border-color:var(--main);background:#e8eaf6}#app.side{display:grid;grid-template-columns:210px minmax(0,1fr);gap:16px;align-items:start}main:has(#app.side){max-width:1240px}
+.pick{text-align:center;font:inherit;border:2px solid var(--line)}.pick b{font-size:34px}.pick.on{border-color:var(--main);background:#e8eaf6}#app.side{display:grid;grid-template-columns:210px minmax(0,1fr);gap:16px;align-items:start}main:has(#app.side){max-width:1500px}
 #views{grid-row:1;grid-column:1;display:flex;flex-direction:column;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;position:sticky;top:86px}#views button{text-align:left;padding:12px}
 #app.side>#lib,#app.side>#work,#app.side>#split,#app.side>#assign,#app.side>#subj{grid-row:1;grid-column:2;min-width:0}
 @media(max-width:700px){#app.side{display:block}#views{position:static;margin-bottom:14px}}
 .chips{display:flex;flex-wrap:wrap;gap:8px}#apkTable input[type=text]{width:100%;min-width:180px;margin:0}#apkTable input[type=checkbox],#split label input{width:auto;margin:0 6px 0 0}
 #split td:first-child{width:1%}#printArea{display:none}@media print{body>*{display:none!important}body{background:#fff;color:#000}body>#printArea{display:block!important}#printArea tr{break-inside:avoid}}
+#split .bar2{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:10px}.seg,.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.tools{margin-bottom:10px}
+.seg select,.tools select,.tools input{width:auto;margin:0}.tools input{flex:1;min-width:180px}#apkDirty{margin-left:auto;color:#b45309}
+#apkStds{margin-bottom:14px;gap:6px}#apkStds button{padding:6px 12px}#apkStds small{display:block;color:inherit}
+.sheet{overflow:auto;max-height:65vh}#split th{position:sticky;top:0;z-index:1}#split td{text-align:left;white-space:normal}#split td:first-child{width:auto}
+#split tr.group td{background:#dfe3f7;font-weight:700}#split tr.on td,#split td.has{background:#eaf7ee}#apkTable input[type=checkbox]{width:18px;height:18px}
+@media print{#printArea section+section{break-before:page}#printArea table{width:100%;border-collapse:collapse}#printArea th,#printArea td{border:1px solid #000;padding:5px;text-align:left}}
 </style>
 </head>
 <body>
@@ -63,14 +69,18 @@ summary{cursor:pointer;color:var(--main);font-weight:600;margin-top:8px}
       <div class="card"><h3 id="listTitle">Content list</h3><div class="row"><select id="fStat" aria-label="Status" style="flex:1"></select><select id="fSub" aria-label="Subject" style="flex:1"></select></div><input id="fQ" type="search" placeholder="Search library"><div class="scroll" id="libList"></div></div>
     </div>
     <div id="split" hidden>
-      <div class="stats" id="apkStats"></div>
-      <div class="card"><h3>Standard</h3><div class="chips" id="apkStds"></div></div>
-      <div class="card"><h3 id="apkTitle"></h3>
-        <div class="row" style="align-items:center"><input id="apkQ" type="search" placeholder="Search APK or subject" style="flex:1"><label id="apkOnlyBox"><input id="apkOnly" type="checkbox">Show selected only</label></div>
-        <div class="scroll" id="apkTable"></div>
-        <div class="row" id="apkSaveRow" style="margin-top:12px"><button class="go" id="apkSave">Save</button><button id="apkUndo">Discard changes</button><span id="apkDirty"></span></div>
+      <div class="card bar2">
+        <div class="seg" id="apkModes"><button data-mode="list">Standard list</button><button data-mode="matrix">APK × Standard</button><button data-mode="edit">Edit names</button></div>
+        <div class="seg"><select id="expType" aria-label="Export type"><option value="install">Install team list</option><option value="school">School copy</option><option value="matrix">APK × Standard table</option></select><select id="expScope" aria-label="Export standards"><option value="one">Selected standard</option><option value="all">All standards</option></select><button id="expCsv">Excel (CSV)</button><button id="expPdf">PDF</button></div>
       </div>
-      <div class="card"><h3>Export</h3><div class="row" style="align-items:center"><select id="expScope" aria-label="Export scope" style="flex:1"><option value="one">Selected standard</option><option value="all">All standards</option></select><label><input id="expApk" type="checkbox">Include APK names (internal)</label><button id="expCsv">Export Excel (CSV)</button><button id="expPdf">Export PDF</button></div></div>
+      <div class="stats" id="apkStats"></div>
+      <div class="chips" id="apkStds"></div>
+      <div class="card">
+        <h3 id="apkTitle"></h3>
+        <div class="tools"><input id="apkQ" type="search" placeholder="Search name or APK"><select id="apkSub" aria-label="Subject"></select><select id="apkShow" aria-label="Show"><option value="">All APKs</option><option value="on">Selected</option><option value="off">Not selected</option></select></div>
+        <div class="tools" id="apkEditRow"><button id="apkAll">Select all shown</button><select id="apkFrom" aria-label="Copy from standard"></select><button id="apkCopy">Copy names</button><span id="apkDirty"></span><button id="apkUndo">Discard</button><button class="go" id="apkSave">Save</button></div>
+        <div id="apkTable"></div>
+      </div>
     </div>
     <div id="assign" hidden>
     <form class="card" id="create" hidden><h3>New content</h3><input id="cname" placeholder="Content name" required><select id="cdev" required></select><label>Storyboard PDF (up to 20 MB)<input id="cpdf" type="file" accept=".pdf" required></label><button class="go" id="cbtn">Assign content</button></form>
@@ -214,46 +224,100 @@ $("libStats").onclick = e => {
 // ---------- APK Split-up ----------
 const STDS = ["LKG", "UKG", ...Array.from({ length: 12 }, (_, i) => String(i + 1)), "COMMON"];
 const stdName = s => s === "COMMON" ? "Common" : /^\d/.test(s) ? "Std " + s : s;
-let split = [], drafts = {}, std = "LKG", splitSeq = 0, splitLoaded = false;
+let split = [], drafts = {}, std = "LKG", mode = "list", splitSeq = 0, splitLoaded = false;
 const saved = s => new Map(split.filter(r => r[0] === s).map(r => [r[1], r[2]]));
 const chosen = s => drafts[s] || saved(s);
+const toMb = v => { const n = parseFloat(String(v || "").replace(/,/g, "")) || 0; return /gb/i.test(v) ? n * 1024 : /kb/i.test(v) ? n / 1024 : n; };
+const sizeText = mb => !mb ? "-" : mb >= 1024 ? (mb / 1024).toFixed(2) + " GB" : Math.round(mb) + " MB";
 // Library-ல Completed ஆன content எல்லாம் = ready APK
 function ready() {
   const col = re => lib.head.findIndex(h => re.test(h));
   let ni = col(/content.*name|^name$/i); if (ni < 0) ni = col(/content|name/i);
-  const bi = col(/subject/i), ti = col(/status/i), out = new Map();
+  const bi = col(/subject/i), ti = col(/status/i), zi = col(/size/i), out = new Map();
   if (ni >= 0) lib.rows.forEach(r => {
     const apk = r[ni].trim();
-    if (apk && !/ongoing|progress|future|upcoming|plan/i.test(r[ti] || "")) out.set(apk, (r[bi] || "").trim());
+    if (apk && !/ongoing|progress|future|upcoming|plan/i.test(r[ti] || "")) out.set(apk, { sub: (r[bi] || "").trim(), mb: toMb(r[zi]) });
   });
   return out;
 }
+const table = (head, rows) => `<table><thead><tr>${head.map(x => `<th>${x}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+const allNames = apks => [...new Set([...apks.keys(), ...split.map(r => r[1]), ...(drafts[std]?.keys() || [])])]; // எண் filter பண்ணினாலும் மாறாது
+const subOf = (apks, a) => apks.get(a)?.sub || "Other";
+// search + subject filter
+function matches(apks, a, names) {
+  const q = $("apkQ").value.trim().toLowerCase(), sub = $("apkSub").value;
+  return (!sub || subOf(apks, a) === sub) && `${a} ${names}`.toLowerCase().includes(q);
+}
 function renderSplit() {
   if (!splitLoaded) return;
-  const apks = ready(), edit = me.role === "coordinator", map = chosen(std);
-  $("apkStats").innerHTML = [["Ready APKs", apks.size], ["Contents offered to schools", split.length]].map(([l, n]) => `<div class="card"><b>${n}</b> ${l}</div>`).join("");
-  $("apkStds").innerHTML = STDS.map(s => `<button class="${s === std ? "go" : ""}" data-std="${s}">${stdName(s)} (${saved(s).size})${drafts[s] ? " •" : ""}</button>`).join("");
-  $("apkTitle").textContent = `${stdName(std)} content names`;
-  $("apkSaveRow").hidden = !edit; $("apkOnlyBox").hidden = !edit;
+  const apks = ready(), edit = me.role === "coordinator", map = chosen(std), all = allNames(apks);
+  if (!edit && mode === "edit") mode = "list";
+  const used = new Set(split.map(r => r[1])), unused = [...apks.keys()].filter(a => !used.has(a)).length;
+  $("apkStats").innerHTML = [["Ready APKs", apks.size], ["Contents offered to schools", split.length], ["APKs not used in any standard", unused]].map(([l, n]) => `<div class="card"><b>${n}</b>${l}</div>`).join("");
+  $("apkStds").hidden = mode === "matrix";
+  $("apkStds").innerHTML = STDS.map(s => `<button class="${s === std ? "go" : ""}" data-std="${s}">${stdName(s)}<small>${saved(s).size}${drafts[s] ? " •" : ""}</small></button>`).join("");
+  document.querySelectorAll("[data-mode]").forEach(b => { b.className = b.dataset.mode === mode ? "go" : ""; b.hidden = b.dataset.mode === "edit" && !edit; });
+  const sub = $("apkSub").value, subs = [...new Set(all.map(a => subOf(apks, a)))].sort();
+  if (document.activeElement !== $("apkSub")) { $("apkSub").innerHTML = `<option value="">All subjects</option>` + subs.map(s => `<option>${esc(s)}</option>`).join(""); $("apkSub").value = subs.includes(sub) ? sub : ""; }
+  $("apkShow").hidden = mode !== "edit"; $("apkEditRow").hidden = mode !== "edit";
+  const box = $("apkTable"), pos = [box.firstElementChild?.scrollLeft || 0, box.firstElementChild?.scrollTop || 0];
+  let html = "";
+  if (mode === "list") {
+    const list = [...saved(std)], mb = list.reduce((t, [a]) => t + (apks.get(a)?.mb || 0), 0), missing = list.filter(([a]) => !apks.get(a)?.mb).length;
+    $("apkTitle").textContent = `${stdName(std)}: ${list.length} contents, total size ${sizeText(mb)}${missing && list.length ? ` (${missing} without size)` : ""}`;
+    const shown = list.filter(([a, n]) => matches(apks, a, n)).sort((x, y) => subOf(apks, x[0]).localeCompare(subOf(apks, y[0])) || x[1].localeCompare(y[1]));
+    let last, no = 0;
+    html = table(["No.", "Display name (school)", "APK name (install)", "Size"], shown.map(([a, n]) => {
+      const s = subOf(apks, a), group = s === last ? "" : `<tr class="group"><td colspan="4">${esc(s)} (${shown.filter(([k]) => subOf(apks, k) === s).length})</td></tr>`;
+      last = s;
+      return `${group}<tr><td>${++no}</td><td><b>${esc(n)}</b></td><td>${esc(a)}${apks.has(a) ? "" : " <small>(not in completed list)</small>"}</td><td>${sizeText(apks.get(a)?.mb)}</td></tr>`;
+    }));
+    if (!shown.length) html = "<p>Nothing to show for this standard.</p>";
+  } else if (mode === "matrix") {
+    const cols = STDS.filter(s => saved(s).size), maps = cols.map(saved);
+    const shown = all.filter(a => matches(apks, a, maps.map(m => m.get(a) || "").join(" ")));
+    $("apkTitle").textContent = `Each APK and its name in every standard (${shown.length} APKs)`;
+    html = table(["APK name", "Subject", "Used in", ...cols.map(stdName)], shown.map(a => `<tr><td><b>${esc(a)}</b></td><td>${esc(subOf(apks, a))}</td><td>${maps.filter(m => m.has(a)).length}</td>${maps.map(m => m.has(a) ? `<td class="has">${esc(m.get(a))}</td>` : `<td>-</td>`).join("")}</tr>`));
+  } else {
+    const show = $("apkShow").value;
+    const shown = all.filter(a => (apks.has(a) || map.has(a)) && (!show || map.has(a) === (show === "on")) && matches(apks, a, map.get(a) || ""));
+    $("apkTitle").textContent = `${stdName(std)}: ${map.size} selected of ${apks.size}`;
+    html = table(["Select", "No.", "APK name", "Subject", `Name for ${stdName(std)}`], shown.map(a => `<tr data-apk="${esc(a)}" class="${map.has(a) ? "on" : ""}"><td><input type="checkbox" aria-label="Select" ${map.has(a) ? "checked" : ""}></td><td>${all.indexOf(a) + 1}</td><td>${esc(a)}${apks.has(a) ? "" : " <small>(not in completed list)</small>"}</td><td>${esc(subOf(apks, a))}</td><td><input type="text" aria-label="Name" placeholder="${esc(a)}" value="${esc(map.get(a) || "")}"></td></tr>`));
+    const from = $("apkFrom").value;
+    $("apkFrom").innerHTML = `<option value="">Copy from standard…</option>` + STDS.filter(s => s !== std && saved(s).size).map(s => `<option value="${s}">${stdName(s)} (${saved(s).size})</option>`).join("");
+    $("apkFrom").value = [...$("apkFrom").options].some(o => o.value === from) ? from : "";
+    markDirty();
+  }
+  box.innerHTML = `<div class="sheet">${html}</div>`;
+  box.firstElementChild.scrollLeft = pos[0]; box.firstElementChild.scrollTop = pos[1];
+}
+function markDirty() {
   $("apkSave").disabled = $("apkUndo").disabled = !drafts[std];
   $("apkDirty").textContent = drafts[std] ? "Unsaved changes" : "";
-  $("apkTitle").textContent += ` (${map.size} selected of ${ready().size})`;
-  const find = $("apkQ").value.trim().toLowerCase(), only = !edit || $("apkOnly").checked;
-  const all = [...new Set([...apks.keys(), ...map.keys()])]; // எண் filter பண்ணினாலும் மாறாது
-  const names = all.filter(a => (!only || map.has(a)) && `${a} ${apks.get(a) || ""} ${map.get(a) || ""}`.toLowerCase().includes(find));
-  const head = [...(edit ? ["Select"] : []), "No.", "APK name", "Subject", `Name for ${stdName(std)}`];
-  $("apkTable").innerHTML = names.length ? `<table><tr>${head.map(x => `<th>${x}</th>`).join("")}</tr>${names.map(a => `<tr data-apk="${esc(a)}">${edit ? `<td><input type="checkbox" aria-label="Select" ${map.has(a) ? "checked" : ""}></td>` : ""}<td>${all.indexOf(a) + 1}</td><td>${esc(a)}${apks.has(a) ? "" : " <small>(not in completed list)</small>"}</td><td>${esc(apks.get(a) || "-")}</td><td>${edit ? `<input type="text" aria-label="Name" placeholder="${esc(a)}" value="${esc(map.get(a) || "")}">` : esc(map.get(a))}</td></tr>`).join("")}</table>` : `<p>${edit && !only ? "No completed content found in the Library sheet." : "Nothing added for this standard yet."}</p>`;
 }
+const draft = () => drafts[std] ||= saved(std);
 $("apkStds").onclick = e => { const b = e.target.closest("[data-std]"); if (b) { std = b.dataset.std; renderSplit(); } };
-$("apkQ").oninput = $("apkOnly").onchange = renderSplit;
+$("apkModes").onclick = e => { const m = e.target.dataset.mode; if (m) { mode = m; renderSplit(); } };
+$("apkQ").oninput = $("apkSub").onchange = $("apkShow").onchange = renderSplit;
 $("apkTable").oninput = e => {
   const row = e.target.closest("[data-apk]"); if (!row || me.role !== "coordinator") return;
   const box = row.querySelector("[type=checkbox]"), name = row.querySelector("[type=text]");
   if (e.target === name && name.value) box.checked = true;
-  const map = drafts[std] ||= saved(std);
-  box.checked ? map.set(row.dataset.apk, name.value) : map.delete(row.dataset.apk);
-  $("apkSave").disabled = $("apkUndo").disabled = false; $("apkDirty").textContent = "Unsaved changes";
-  $("apkTitle").textContent = `${stdName(std)} content names (${map.size} selected of ${ready().size})`;
+  box.checked ? draft().set(row.dataset.apk, name.value) : draft().delete(row.dataset.apk);
+  row.className = box.checked ? "on" : "";
+  $("apkTitle").textContent = `${stdName(std)}: ${draft().size} selected of ${ready().size}`;
+  markDirty();
+};
+$("apkAll").onclick = () => {
+  const rows = [...$("apkTable").querySelectorAll("[data-apk]")].filter(r => !chosen(std).has(r.dataset.apk));
+  if (!rows.length || !confirm(`Select ${rows.length} APKs for ${stdName(std)}?`)) return;
+  rows.forEach(r => draft().set(r.dataset.apk, "")); renderSplit();
+};
+$("apkCopy").onclick = () => {
+  const from = $("apkFrom").value; if (!from) return toast("Choose a standard to copy from.", true);
+  let n = 0;
+  saved(from).forEach((name, apk) => { if (!chosen(std).has(apk)) { draft().set(apk, name); n++; } });
+  toast(n ? `${n} added. Check the names and press Save.` : "Nothing new to copy."); renderSplit();
 };
 $("apkUndo").onclick = () => { delete drafts[std]; renderSplit(); };
 $("apkSave").onclick = async () => {
@@ -271,24 +335,35 @@ $("apkSave").onclick = async () => {
 };
 // Export (save பண்ண data மட்டும்)
 function exportData() {
-  const list = $("expScope").value === "all" ? STDS : [std], withApk = $("expApk").checked, apks = ready();
+  const type = $("expType").value, list = $("expScope").value === "all" || type === "matrix" ? STDS : [std], apks = ready();
   if (list.some(s => drafts[s])) return toast("Save your changes before exporting.", true);
-  const rows = list.flatMap(s => [...saved(s)].map(([apk, name], i) => [stdName(s), i + 1, name, apks.get(apk) || "", ...(withApk ? [apk] : [])]));
-  if (!rows.length) return toast("Nothing saved to export.", true);
-  return { head: ["Standard", "S.No", "Content Name", "Subject", ...(withApk ? ["APK Name"] : [])], rows, title: $("expScope").value === "all" ? "All standards" : stdName(std) };
+  const used = list.filter(s => saved(s).size);
+  if (!used.length) return toast("Nothing saved to export.", true);
+  if (type === "matrix") {
+    const maps = used.map(saved), names = allNames(apks).filter(a => maps.some(m => m.has(a)));
+    return { title: "APK × Standard", sections: [{ name: "All standards", head: ["APK Name", "Subject", ...used.map(stdName)], rows: names.map(a => [a, subOf(apks, a), ...maps.map(m => m.get(a) || "")]) }] };
+  }
+  const install = type === "install";
+  return { title: install ? "Install list" : "Content list", sections: used.map(s => ({
+    name: stdName(s),
+    head: ["S.No", "Content Name", ...(install ? ["APK Name"] : []), "Subject", ...(install ? ["Size", "Installed"] : [])],
+    rows: [...saved(s)].sort((x, y) => subOf(apks, x[0]).localeCompare(subOf(apks, y[0])) || x[1].localeCompare(y[1]))
+      .map(([a, n], i) => [i + 1, n, ...(install ? [a] : []), subOf(apks, a), ...(install ? [sizeText(apks.get(a)?.mb), ""] : [])])
+  })) };
 }
 $("expCsv").onclick = () => {
   const d = exportData(); if (!d) return;
   const cell = v => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-  const blob = new Blob(["\ufeff" + [d.head, ...d.rows].map(r => r.map(cell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `Content list - ${d.title}.csv`; a.click();
+  const lines = [["Standard", ...d.sections[0].head], ...d.sections.flatMap(s => s.rows.map(r => [s.name, ...r]))];
+  const blob = new Blob(["\ufeff" + lines.map(r => r.map(cell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${d.title}.csv`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 $("expPdf").onclick = () => {
   const d = exportData(); if (!d) return;
   let box = $("printArea");
   if (!box) { box = document.createElement("div"); box.id = "printArea"; document.body.appendChild(box); }
-  box.innerHTML = `<h2>Kapture Reality — Content list (${esc(d.title)})</h2><table><tr>${d.head.map(x => `<th>${x}</th>`).join("")}</tr>${d.rows.map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</table>`;
+  box.innerHTML = d.sections.map(s => `<section><h2>Kapture Reality — ${esc(d.title)}: ${esc(s.name)} (${s.rows.length})</h2>${table(s.head, s.rows.map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`))}</section>`).join("");
   print();
 };
 
