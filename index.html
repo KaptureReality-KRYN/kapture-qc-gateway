@@ -141,7 +141,6 @@ function show() {
   if (!me) { $("pdfDlg").close(); $("pdfFrame").src = "about:blank"; return $("dlg").close(); }
   $("create").hidden = me.role !== "coordinator";
   $("views").hidden = !["coordinator", "management"].includes(me.role);
-  document.querySelector('[data-view="work"]').hidden = me.role !== "coordinator";
   $("app").classList.toggle("side", !$("views").hidden);
   setView(["coordinator", "management"].includes(me.role) ? "lib" : "work");
   if (me.role === "manager") toast("Old Code.gs is still live. Deploy a new version.", true);
@@ -199,7 +198,7 @@ async function sync() {
     const gb = n => (n / 1024 ** 3).toFixed(2);
     $("useBar").style.width = Math.min(100, r.used / r.limit * 100) + "%";
     $("useText").textContent = `Drive folder: ${gb(r.used)} of ${gb(r.limit)} GB used`;
-    $("alert").hidden = r.used < r.warn;
+    $("alert").hidden = r.used < r.warn || me.role === "management";
     $("alert").textContent = "Storage is almost full. Delete a video you no longer need under Manage storage below. Uploads stop at the limit. If a developer can’t be reached, the coordinator can delete.";
     orphans = r.orphans || []; renderStorage(r.used >= r.warn);
     render();
@@ -221,9 +220,9 @@ function render() {
       <small>${esc(x.developer)}${x.videoId ? `, version ${x.version}, ${esc(x.fileName)}, ${Number(x.sizeMb).toFixed(1)} MB` : ", no video"}</small>
       <div class="steps">${(role === "qc" ? ["Assigned", "Video review", "Correction done"] : ["Assigned", "Video review", "Correction done", "Coordinator check", "Completed"]).map((s, i) => `<span class="${i < step ? "on" : ""}">${s}</span>`).join("")}</div>
       ${x.history ? `<details ${x.status === "changes" ? "open" : ""}><summary>History and corrections</summary><pre>${stamps(x)}</pre></details>` : ""}
-      ${x.pkgId ? `<div>${link(x.pkgId, "Download " + esc(x.pkgName))}</div>` : ""}
+      ${x.pkgId && role !== "management" ? `<div>${link(x.pkgId, "Download " + esc(x.pkgName))}</div>` : ""}
       ${dev && x.status === "changes" ? `<input class="note" id="n-${esc(x.id)}" placeholder="What did you fix? (optional)">` : ""}
-      <div class="row">${x.pdfId && ["coordinator", "developer"].includes(role) ? btn("pdf", "View storyboard") : ""}
+      <div class="row">${x.pdfId && ["coordinator", "developer", "management"].includes(role) ? btn("pdf", "View storyboard") : ""}
       ${role === "coordinator" && x.status !== "completed" ? btn("setPdf", x.pdfId ? "Replace storyboard" : "Add storyboard") : ""}
       ${x.videoId ? btn("open", role === "qc" && x.status === "review" ? "Review video" : "Play video", "go") : ""}
       ${dev && open ? btn("video", x.videoId ? "Upload new version" : "Upload video", "go") : ""}
@@ -234,7 +233,7 @@ function render() {
   }).join("") || `<div class="card">${role === "developer" ? "No content in this view. The coordinator assigns content." : "Nothing here yet."}</div>`;
 }
 function renderStorage(full) {
-  $("storageBox").hidden = me.role === "qc";
+  $("storageBox").hidden = ["qc", "management"].includes(me.role); // management: view மட்டும்
   if (full) $("storageBox").open = true;
   const row = (act, id, title, mb) => `<div class="item"><div><b>${esc(title)}</b><br><small>${mb.toFixed(1)} MB</small></div><button class="bad" data-act="${act}" data-id="${esc(id)}" data-name="${esc(title)}">Delete</button></div>`;
   $("storage").innerHTML = items.filter(x => x.videoId).map(x => row("deleteVideo", x.id, `${x.name} (${x.developer}, ${LABEL[x.status]})`, Number(x.sizeMb))).join("")
